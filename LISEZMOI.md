@@ -4,7 +4,7 @@ Un site sans installation : on scanne un QR code, le téléphone filme la pièce
 
 ## Mettre le site en ligne
 
-Le site est autonome : il ne charge rien d'extérieur (polices et générateur de QR code sont inclus), n'a pas de serveur à faire tourner et n'envoie aucune donnée. Il suffit de copier le dossier entier (`index.html`, `app.js`, `qrcode.js` et le dossier `fonts`) chez n'importe quel hébergeur, et de le changer d'hébergeur quand tu veux.
+Le site est autonome : il ne charge rien d'extérieur (polices et générateur de QR code sont inclus), n'a pas de serveur à faire tourner et n'envoie aucune donnée. Il suffit de copier le dossier entier (`index.html`, `app.js`, `wmm.js`, `qrcode.js` et le dossier `fonts`) chez n'importe quel hébergeur, et de le changer d'hébergeur quand tu veux.
 
 Une seule exigence : une adresse en `https://` avec un vrai certificat. Sans elle, le téléphone bloque la caméra, la boussole et le GPS. Une adresse locale du type `http://192.168…` ou un certificat « auto-signé » ne suffisent pas.
 
@@ -32,14 +32,16 @@ Ouvre l'adresse du site sur un ordinateur : la page affiche un grand QR code qui
 ## Sur le téléphone
 
 **Android avec Chrome** : réalité augmentée complète. Le téléphone doit gérer ARCore (application « Services Google Play pour la RA », liste des appareils : https://developers.google.com/ar/devices).
-1. Tenir le téléphone immobile une seconde, puis « Lancer la réalité augmentée » et autoriser la caméra et la position. Chrome coupe parfois la boussole pendant la réalité augmentée : l'app garde alors la mesure prise juste avant le lancement, d'où l'immobilité.
+1. À l'accueil, autoriser la position. Faire deux ou trois « 8 » avec le téléphone (calibration de la boussole), puis le tenir immobile une seconde et toucher « Lancer la réalité augmentée ». Si Chrome coupe la boussole pendant la réalité augmentée, l'app garde la mesure prise juste avant le lancement, d'où l'immobilité.
 2. Balayer doucement le sol jusqu'à voir l'anneau blanc.
-3. Tenir le téléphone à l'endroit voulu pour l'œilleton, dans n'importe quelle direction, puis toucher « Poser la méridienne ».
-4. Regarder le long de la ligne : les murs, y compris ceux de biais, et les reliefs sont détectés au fur et à mesure.
+3. Tenir le téléphone à l'endroit voulu pour l'œilleton, dans n'importe quelle direction, puis toucher « Poser la méridienne » (ou l'écran).
+4. Regarder le long de la ligne : les murs, y compris ceux de biais, les marches, les tables et les reliefs sont détectés au fur et à mesure. Un objet réel placé devant la ligne la masque, comme une vraie tache de lumière.
 
 Une fois posée, la méridienne est accrochée à la pièce (ancre ARCore) : sa place, sa forme et son orientation ne bougent plus. Si le téléphone perd ses repères (objectif masqué, geste brusque, pièce trop sombre), la ligne disparaît et le message « Repère perdu » s'affiche ; il suffit de filmer à nouveau la pièce pour qu'elle revienne au même endroit.
 
-**Le nord est toujours trouvé par l'app, jamais par l'utilisateur.** La direction dans laquelle on tient le téléphone n'a aucune influence : le téléphone ne donne que la place de l'œilleton. Le nord vient de la boussole du téléphone, corrigée de la déclinaison magnétique (modèle mondial WMM2025 : environ +2,1° à Paris en 2026). Les mesures prises pendant que le téléphone tourne vite sont écartées, les autres sont moyennées : pendant les premières secondes, la ligne peut se caler d'un degré ou deux, puis elle ne bouge plus. Si le téléphone ne donne aucun nord, l'app n'affiche rien plutôt qu'une ligne fausse, et le dit.
+**Le nord est toujours trouvé par l'app, jamais par l'utilisateur.** La direction dans laquelle on tient le téléphone n'a aucune influence : le téléphone ne donne que la place de l'œilleton. Le nord vient de la boussole du téléphone, corrigée de la déclinaison magnétique (modèle mondial WMM2025 : environ +2,1° à Paris en 2026). Les mesures prises pendant que le téléphone tourne vite sont écartées, les autres sont moyennées par endroit de la pièce et par direction visée, ce qui écarte un coin perturbé par du métal. Pendant les premières secondes, la ligne peut se caler d'un degré ou deux, puis elle ne bouge plus. Si la boussole semble mal calibrée, l'app demande quelques « 8 » et se recale seule ensuite. Si le téléphone ne donne aucun nord, l'app n'affiche rien plutôt qu'une ligne fausse, et le dit.
+
+La tache de soleil et les repères tiennent compte de la réfraction de l'atmosphère, comme sur une vraie méridienne.
 
 **iPhone (Safari) et autres navigateurs** : mode boussole. Safari ne donne pas accès à la réalité augmentée du web, donc :
 - le sol est supposé plat, 1,40 m sous le téléphone (réglable dans Réglages) ;
@@ -55,9 +57,10 @@ Une fois posée, la méridienne est accrochée à la pièce (ancre ARCore) : sa 
 ## Limites connues
 
 - Pas de détection automatique des murs sur iPhone.
-- La ligne est dessinée par-dessus les objets réels : un meuble placé devant ne la masque pas.
+- La précision du nord est celle de la boussole du téléphone : en général un ou deux degrés, davantage près d'une grosse masse de métal ou si la boussole n'a pas été calibrée. Un degré d'erreur décale le repère d'hiver d'environ 8 cm à 4,4 m.
+- Un mur blanc très lisse peut n'être vu qu'au moment où on le filme ; avant, la ligne passe « à travers », mais cette partie reste cachée par le mur à l'écran.
 - Si ARCore ne retrouve pas la pièce après une perte de repères (on s'est trop éloigné, la lumière a changé), la ligne reste cachée : Réglages → « Reposer ».
-- Cette version a été vérifiée avec un WebXR simulé (sol, mur à 30°, carte de profondeur, boussole, ancres, perte de suivi, recalage du repère). Elle doit encore être essayée sur de vrais téléphones.
+- Cette version a été vérifiée avec un ARCore simulé réaliste (bruit du hit-test et de la carte de profondeur, flou aux bords des objets, dérive et sauts du repère, boussole bruitée, en retard, perturbée ou mal calibrée) dans une trentaine de situations : mur droit, mur en biais, obélisque, estrade, table, pilier devant la ligne, mur lisse, paysage, hémisphère sud, équateur, Tromsø, relances. Erreur typique des repères : 1 à 4 cm, venant surtout du nord de la boussole. Elle doit encore être essayée sur de vrais téléphones.
 
 ## Fichiers
 

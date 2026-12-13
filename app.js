@@ -35,13 +35,16 @@ function devM3(al, be, ga) { /* repère Est-Nord-Haut depuis le repère de l'app
 const screenAngle = () => ((screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0)) * D2R;
 
 /* ---------- Soleil (Est, Nord, Haut) ---------- */
+const refr = h => h < -1.5 ? 0 : 1 / Math.tan((h + 7.31 / (h + 4.4)) * D2R) / 60; /* réfraction moyenne en degrés (formule de Bennett) */
 function sunDirENU(ha, dec, lat) { const H = ha * D2R, d = dec * D2R, p = lat * D2R; return [-Math.cos(d) * Math.sin(H), Math.cos(p) * Math.sin(d) - Math.sin(p) * Math.cos(d) * Math.cos(H), Math.sin(p) * Math.sin(d) + Math.cos(p) * Math.cos(d) * Math.cos(H)]; }
 function sunAt(ms, lat, lon) {
   const n = ms / 864e5 + 2440587.5 - 2451545, L = 280.460 + .9856474 * n, g = (357.528 + .9856003 * n) * D2R;
   const lam = (L + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * D2R, eps = (23.439 - 4e-7 * n) * D2R;
   const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam)) * R2D;
-  const ha = w180(280.46061837 + 360.98564736629 * n + lon - ra * R2D), dir = sunDirENU(ha, dec, lat);
-  return { ha, dec, lam: ((lam * R2D) % 360 + 360) % 360, dir, alt: Math.asin(clamp(dir[2], -1, 1)) * R2D };
+  const ha = w180(280.46061837 + 360.98564736629 * n + lon - ra * R2D), gd = sunDirENU(ha, dec, lat), altG = Math.asin(clamp(gd[2], -1, 1)) * R2D;
+  /* la lumière est déviée par l'atmosphère : le Soleil paraît plus haut qu'il n'est (réfraction) */
+  const alt = altG + refr(altG), hz = Math.hypot(gd[0], gd[1]) || 1, ca = Math.cos(alt * D2R), dir = [gd[0] / hz * ca, gd[1] / hz * ca, Math.sin(alt * D2R)];
+  return { ha, dec, lam: ((lam * R2D) % 360 + 360) % 360, dir, alt };
 }
 function utcAtSolar(y, m, d, mins, lon) { let t = Date.UTC(y, m, d) + (mins / 60 - lon / 15) * 36e5; const want = (mins / 60 - 12) * 15; for (let i = 0; i < 4; i++) t += w180(want - sunAt(t, 0, lon).ha) / 15 * 36e5; return t; }
 function crossTime(target, t0, step) {
@@ -86,7 +89,7 @@ function dayInfo(t) { /* date solaire moyenne du lieu, midi solaire, signe du jo
   const ds = new Date(t + S.lon / 15 * 36e5), key = `${ds.getUTCFullYear()}-${ds.getUTCMonth()}-${ds.getUTCDate()}|${S.lat.toFixed(3)}|${S.lon.toFixed(3)}`;
   if (DAYC && DAYC.key === key) return DAYC;
   const tn = utcAtSolar(ds.getUTCFullYear(), ds.getUTCMonth(), ds.getUTCDate(), 720, S.lon), sn = sunAt(tn, S.lat, S.lon), k = Math.floor(sn.lam / 30) % 12;
-  DAYC = { key, tn, dec: sn.dec, z: S.lat - sn.dec, k, k0: crossTime(k * 30, tn, -864e5), k1: crossTime(((k + 1) % 12) * 30, tn, 864e5) };
+  DAYC = { key, tn, dec: sn.dec, z: zOf(sn.dec), k, k0: crossTime(k * 30, tn, -864e5), k1: crossTime(((k + 1) % 12) * 30, tn, 864e5) };
   return DAYC;
 }
 const FMT = {};
@@ -99,6 +102,8 @@ const fTime = t => fmt(t, { weekday: 'short', day: 'numeric', month: 'short' }, 
 let MF = null; /* { O œilleton, yF hauteur du sol, foot, n nord, e est, s +1 nord / -1 sud } */
 function setFrame(O, yF, north) { const n0 = norm([north[0], 0, north[2]]); MF = { O, yF, foot: [O[0], yF, O[2]], n0, n: n0, e: cross(n0, UP), s: S.lat >= 0 ? 1 : -1 }; applyAdj(); }
 function applyAdj() { if (!MF) return; MF.n = norm(rotY(MF.n0, S.adj * D2R)); MF.e = cross(MF.n, UP); MF.s = S.lat >= 0 ? 1 : -1; }
+/* angle depuis la verticale de la tache de midi pour une déclinaison donnée, réfraction comprise */
+const zOf = dec => { const z = S.lat - dec, h = 90 - Math.abs(z); return Math.sign(z) * (Math.abs(z) - refr(h)); };
 const dirZ = z => { z *= D2R; return add(mul(MF.n, Math.sin(z)), mul(UP, -Math.cos(z))); };
 const enuToWorld = v => add(add(mul(MF.e, v[0]), mul(MF.n, v[1])), mul(UP, v[2]));
 const zRange = () => [clamp(Math.min(0, S.lat - EPS) - 2.5, -85, 85), clamp(Math.max(0, S.lat + EPS) + 2.5, -85, 85)];
@@ -140,11 +145,14 @@ function buildStatic(prof) {
   if (!MF || prof.length < 2) return { N: new Float32Array(0), A: new Float32Array(0) };
   const d = dayInfo(nowMs()), lift = (p, n) => add(p, mul(n, .002));
   for (const [hw, col] of [[.12, C.band], [.017, C.dark], [.011, C.brass], [.003, C.hi]])
-    for (let i = 0; i < prof.length - 1; i++) { const a = prof[i], b = prof[i + 1]; if (!a.brk) ribbon(N, lift(a.p, a.nrm), lift(b.p, b.nrm), MF.e, hw, col); }
-  BOUNDS.forEach((dec, i) => { const z = S.lat - dec, h = hitAt(prof, z); if (!h) return; const f = lineFrame(prof, z, h), hw = i % 3 === 0 ? .19 : .15, P = lift(h.p, h.nrm);
+    for (let i = 0; i < prof.length - 1; i++) { const a = prof[i], b = prof[i + 1]; if (a.brk) continue;
+      const fa = a.p[1] - MF.yF < .02, fb = b.p[1] - MF.yF < .02, sn = fa && fb ? UP : dot(a.nrm, b.nrm) > .8 ? norm(add(a.nrm, b.nrm)) : (a.p[1] > b.p[1] ? a.nrm : b.nrm); /* au coin, la normale de la surface où passe le segment */
+      let w = cross(norm(sub(b.p, a.p)), sn); w = len(w) < .3 ? MF.e : norm(w); if (dot(w, MF.e) < 0) w = mul(w, -1); /* largeur couchée sur la surface */
+      ribbon(N, lift(a.p, a.nrm), lift(b.p, b.nrm), w, hw, col); }
+  BOUNDS.forEach((dec, i) => { const z = zOf(dec), h = hitAt(prof, z); if (!h) return; const f = lineFrame(prof, z, h), hw = i % 3 === 0 ? .19 : .15, P = lift(h.p, h.nrm);
     bar(N, P, mul(f.r, hw), mul(f.l, .006), C.dark); bar(N, P, mul(f.r, hw * .97), mul(f.l, .0033), C.brass); });
   for (let j = 0; j < 6; j++) {
-    const zA = S.lat - BOUNDS[j], zB = S.lat - BOUNDS[j + 1], zm = (zA + zB) / 2, h = hitAt(prof, zm); if (!h) continue;
+    const zA = zOf(BOUNDS[j]), zB = zOf(BOUNDS[j + 1]), zm = (zA + zB) / 2, h = hitAt(prof, zm); if (!h) continue;
     const hA = hitAt(prof, zA), hB = hitAt(prof, zB), size = clamp((hA && hB ? len(sub(hA.p, hB.p)) : .2) * .8, .05, .19), f = lineFrame(prof, zm, h), off = .16 + size / 2;
     PAIRS[j].forEach((k, side) => { const c = add(lift(h.p, h.nrm), mul(f.r, side ? -off : off)), on = k === d.k, map = q => add(c, add(mul(f.r, q[0] * size), mul(f.l, q[1] * size)));
       for (const st of GLYPHS[k]) { if (on) stroke2D(A, st, .26, map, C.glow); stroke2D(N, st, .15, map, C.dark); }
@@ -179,14 +187,43 @@ function glInit(canvas) {
   if (!gl) return false;
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
   const p = gl.createProgram();
-  gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec3 aP;attribute vec4 aC;uniform mat4 uP,uV;varying vec4 vC;void main(){vC=aC;gl_Position=uP*uV*vec4(aP,1.0);}'));
-  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec4 vC;void main(){gl_FragColor=vec4(vC.rgb*vC.a,vC.a);}'));
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec3 aP;attribute vec4 aC;uniform mat4 uP,uV;varying vec4 vC;varying float vZ;void main(){vC=aC;vec4 v=uV*vec4(aP,1.0);vZ=-v.z;gl_Position=uP*v;}'));
+  /* occultation : ce qui est derrière un objet réel (carte de profondeur d'ARCore) s'efface, comme une vraie tache de lumière */
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec4 vC;varying float vZ;uniform sampler2D uD;uniform mat4 uT;uniform float uK,uOcc;uniform vec4 uVP;uniform vec2 uTS;
+float dep(vec2 d){vec4 t=texture2D(uD,d);float v=(t.r*255.0+t.a*65280.0)*uK;return v>0.0?v:1e9;}
+void main(){float a=vC.a;
+if(uOcc>0.5){vec2 nv=vec2((gl_FragCoord.x-uVP.x)/uVP.z,1.0-(gl_FragCoord.y-uVP.y)/uVP.w);vec2 d=(uT*vec4(nv,0.0,1.0)).xy;
+if(d.x>=0.0&&d.x<=1.0&&d.y>=0.0&&d.y<=1.0){
+float m=min(min(dep(d),dep(d+vec2(uTS.x,0.0))),min(min(dep(d-vec2(uTS.x,0.0)),dep(d+vec2(0.0,uTS.y))),dep(d-vec2(0.0,uTS.y))));
+if(m<1e8){float tol=0.06+0.06*m;a*=1.0-smoothstep(tol,tol+0.15,vZ-m);}}}
+gl_FragColor=vec4(vC.rgb*a,a);}`));
   gl.linkProgram(p);
-  Object.assign(GLR, { gl, p, buf: gl.createBuffer(), aP: gl.getAttribLocation(p, 'aP'), aC: gl.getAttribLocation(p, 'aC'), uP: gl.getUniformLocation(p, 'uP'), uV: gl.getUniformLocation(p, 'uV') });
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const U = n => gl.getUniformLocation(p, n);
+  Object.assign(GLR, { gl, p, tex, buf: gl.createBuffer(), aP: gl.getAttribLocation(p, 'aP'), aC: gl.getAttribLocation(p, 'aC'), uP: U('uP'), uV: U('uV'), uD: U('uD'), uT: U('uT'), uK: U('uK'), uOcc: U('uOcc'), uVP: U('uVP'), uTS: U('uTS'), dT: null, dTime: -1e9, dW: 1, dH: 1 });
   return true;
 }
-function glDraw(P, V, lists) {
+function depthTex(di) { /* carte de profondeur -> texture (deux octets par pixel : millimètres) */
+  const gl = GLR.gl; let bytes;
+  try {
+    if (XR.fmt === 'float32') { const f = new Float32Array(di.data), u = GLR.u16 && GLR.u16.length === f.length ? GLR.u16 : (GLR.u16 = new Uint16Array(f.length)), k = di.rawValueToMeters * 1000;
+      for (let i = 0; i < f.length; i++) u[i] = Math.min(65535, Math.round(f[i] * k)); bytes = new Uint8Array(u.buffer); GLR.dk = .001; }
+    else { bytes = new Uint8Array(di.data); GLR.dk = di.rawValueToMeters; }
+    gl.bindTexture(gl.TEXTURE_2D, GLR.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, di.width, di.height, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, bytes);
+    GLR.dT = new Float32Array(di.normDepthBufferFromNormView.matrix); GLR.dTime = performance.now(); GLR.dW = di.width; GLR.dH = di.height;
+  } catch (e) { GLR.dT = null; }
+}
+function glDraw(P, V, lists, vp) {
   const gl = GLR.gl; gl.useProgram(GLR.p); gl.uniformMatrix4fv(GLR.uP, false, P); gl.uniformMatrix4fv(GLR.uV, false, V);
+  const occ = !!(vp && GLR.dT && performance.now() - GLR.dTime < 300); gl.uniform1f(GLR.uOcc, occ ? 1 : 0);
+  if (occ) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, GLR.tex); gl.uniform1i(GLR.uD, 0); gl.uniformMatrix4fv(GLR.uT, false, GLR.dT); gl.uniform1f(GLR.uK, GLR.dk); gl.uniform4f(GLR.uVP, vp.x, vp.y, vp.width, vp.height); gl.uniform2f(GLR.uTS, 1 / GLR.dW, 1 / GLR.dH); }
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
   gl.bindBuffer(gl.ARRAY_BUFFER, GLR.buf); gl.enableVertexAttribArray(GLR.aP); gl.enableVertexAttribArray(GLR.aC);
   for (const L of lists) { if (!L.arr || !L.arr.length) continue;
@@ -199,7 +236,7 @@ function glDraw(P, V, lists) {
    Deux sources : l'événement deviceorientationabsolute et le capteur AbsoluteOrientationSensor, écoutés dès l'ouverture de la page.
    Si Chrome cesse de les transmettre pendant la réalité augmentée, la dernière mesure prise juste avant sert de pont,
    à condition que le téléphone ait été immobile. La boussole donne le nord magnétique : on corrige de la déclinaison (wmm.js). */
-const COMP = { R: null, t: 0, c: 0, s: 0, n: 0, ver: 0, hist: [], pre: null, bridged: false, src: '', qT: null, dR: null, dT: 0 };
+const COMP = { R: null, t: 0, c: 0, s: 0, n: 0, ver: 0, hist: [], pre: null, bridged: false, src: '', qT: null, dR: null, dT: 0, cells: new Map(), hb: [] };
 let DECL = { lat: null, lon: null, v: 0 };
 function decl() { /* degrés, positive quand le nord magnétique est à l'est du nord géographique */
   if (DECL.lat !== S.lat || DECL.lon !== S.lon) { let v = 0; try { if (typeof declinaison === 'function') v = declinaison(S.lat, S.lon, Date.now()); } catch (e) { v = 0; } DECL = { lat: S.lat, lon: S.lon, v: isFinite(v) ? v : 0 }; }
@@ -224,31 +261,62 @@ function startAbsSensor() {
     sn.addEventListener('error', () => {}); sn.start(); COMP.sensor = sn;
   } catch (e) { /* capteur non disponible */ }
 }
-const compassStable = (win = 1500) => { const h = COMP.hist; if (!h.length) return false; const t1 = h[h.length - 1].t, v = h.filter(x => t1 - x.t <= win); if (v.length < 5) return false; let mx = 0; for (const x of v) mx = Math.max(mx, Math.abs(w180(x.h - v[v.length - 1].h))); return mx < 4; };
+function compassStill(win) { /* le téléphone est-il resté immobile pendant les dernières mesures ? renvoie le cap moyen, ou null */
+  const h = COMP.hist; if (!h.length) return null; const t1 = h[h.length - 1].t, v = h.filter(x => t1 - x.t <= win); if (v.length < 8) return null;
+  const mean = a => { let c = 0, s = 0; for (const x of a) { c += Math.cos(x.h * D2R); s += Math.sin(x.h * D2R); } return Math.atan2(s, c) * R2D; };
+  const m = mean(v), h1 = mean(v.slice(0, v.length >> 1)), h2 = mean(v.slice(v.length >> 1)); let sd = 0; for (const x of v) sd += w180(x.h - m) ** 2; sd = Math.sqrt(sd / v.length);
+  return Math.abs(w180(h1 - h2)) < 3 && sd < 4 ? m : null; /* bruit de la boussole toléré, mais pas une rotation */
+}
+const compassStable = win => compassStill(win) != null;
+const stillR = (R, m) => m == null ? R : m3mul(m3rz(w180(camHeading(R) - m) * D2R), R); /* dernière mesure ramenée au cap moyen (moins de bruit) */
 function deltaFrom(R, q) { /* écart de cap entre le repère WebXR et le vrai repère Est-Nord-Haut */
   const Res = m3mul(R, m3rz(-screenAngle())), X = quatM3(q), Q = [X[0], X[1], X[2], -X[6], -X[7], -X[8], X[3], X[4], X[5]], Y = m3mulT(Res, Q);
   return Math.atan2(Y[3] - Y[1], Y[0] + Y[4]);
 }
-function addDelta(d, src) { /* moyenne de toutes les mesures (fenêtre glissante d’environ 100 mesures), valeurs aberrantes écartées */
-  if (src === 'boussole' && COMP.src !== 'boussole') { COMP.n = 0; COMP.c = COMP.s = 0; } /* les mesures en direct remplacent le pont */
+/* Une boussole est déviée par le métal proche (radiateur, structure) : on range les mesures par zone de 60 cm
+   de la pièce et on prend la médiane des zones, ce qui écarte une zone perturbée quand on s'est déplacé. */
+const cellKey = (x, z) => Math.floor(x / .6) + ',' + Math.floor(z / .6);
+function addDelta(d, src, pos, hd) {
+  if (src === 'boussole' && COMP.src !== 'boussole') { COMP.n = 0; COMP.c = COMP.s = 0; COMP.cells.clear(); COMP.hb = []; } /* les mesures en direct remplacent le pont */
   if (COMP.n > 60 && Math.abs(w180((d - Math.atan2(COMP.s, COMP.c)) * R2D)) > 30) return;
-  const a = Math.max(.01, 1 / (COMP.n + 1)); COMP.c += (Math.cos(d) - COMP.c) * a; COMP.s += (Math.sin(d) - COMP.s) * a; COMP.n++; COMP.ver++; COMP.src = src;
+  const a = Math.max(1 / 600, 1 / (COMP.n + 1)); COMP.c += (Math.cos(d) - COMP.c) * a; COMP.s += (Math.sin(d) - COMP.s) * a; COMP.n++; COMP.ver++; COMP.src = src;
+  if (pos) { const k = cellKey(pos[0], pos[2]); let c = COMP.cells.get(k); if (!c) COMP.cells.set(k, c = { x: pos[0], z: pos[2], c: 0, s: 0, n: 0 });
+    const b = Math.max(1 / 400, 1 / (c.n + 1)); c.c += (Math.cos(d) - c.c) * b; c.s += (Math.sin(d) - c.s) * b; c.n++; }
+  /* une boussole mal calibrée se trompe différemment selon la direction du téléphone : on range aussi les mesures par direction visée */
+  if (hd != null) { const k = ((Math.floor(hd / 30) % 12) + 12) % 12, h = COMP.hb[k] || (COMP.hb[k] = { c: 0, s: 0, n: 0 }), b = Math.max(1 / 300, 1 / (h.n + 1)); h.c += (Math.cos(d) - h.c) * b; h.s += (Math.sin(d) - h.s) * b; h.n++; }
 }
+function headA() { /* cap du nord magnétique dans le repère A */
+  let g = Math.atan2(COMP.s, COMP.c); const hb = COMP.hb.filter(h => h && h.n >= 20);
+  if (hb.length >= 3) { let c = 0, s = 0; for (const h of hb) { const a = Math.atan2(h.s, h.c); c += Math.cos(a); s += Math.sin(a); } g = Math.atan2(s, c); } /* moyenne à poids égal entre directions */
+  const cs = []; for (const c of COMP.cells.values()) if (c.n >= 30) cs.push(w180((Math.atan2(c.s, c.c) - g) * R2D));
+  if (cs.length < 3) return g; cs.sort((a, b) => a - b); const m = cs.length;
+  return g + (m % 2 ? cs[m >> 1] : (cs[m / 2 - 1] + cs[m / 2]) / 2) * D2R;
+}
+function shiftCells(O) { const old = [...COMP.cells.values()]; COMP.cells = new Map(); for (const c of old) { c.x -= O[0]; c.z -= O[2]; COMP.cells.set(cellKey(c.x, c.z), c); } }
 /* Les mesures sont rangées dans le repère A (celui de l'ancre une fois la méridienne posée, le repère local avant) :
    si ARCore recale son repère local, l'estimation du nord reste juste. */
 const toA = d => { const v = m4dir(XR.MAi, [Math.sin(d), 0, -Math.cos(d)]); return Math.atan2(v[0], -v[2]); };
-function compassSample(q) {
+function tiltOK(R, q) { /* la mesure d'avant lancement et la première image suivie montrent-elles le téléphone incliné pareil ? */
+  const Res = m3mul(R, m3rz(-screenAngle())), X = quatM3(q), a = [Res[6], Res[7], Res[8]], b = [X[3], X[4], X[5]];
+  return dot(a, b) > Math.cos(5 * D2R);
+}
+function compassSample(pose) {
+  const q = pose.transform.orientation, tp = pose.transform.position, pos = m4pt(XR.MAi, [tp.x, tp.y, tp.z]);
   const now = performance.now(); let rate = Infinity; /* vitesse de rotation du téléphone sur les 200 dernières ms, en °/s */
   const H = XR.qHist || (XR.qHist = []); H.push({ t: now, q: { x: q.x, y: q.y, z: q.z, w: q.w } }); while (H.length > 2 && now - H[1].t > 200) H.shift();
   if (now - H[0].t > 120) { let mx = 0; for (const h of H) { const p = h.q, dq = Math.abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w); mx = Math.max(mx, 2 * Math.acos(Math.min(1, dq)) * R2D); } rate = mx / ((now - H[0].t) / 1000); }
+  /* « 8 » de calibration (rotation rapide pendant près d'une seconde) : la boussole vient de changer, on repart de zéro */
+  const dtq = Math.min(100, now - (XR.lastQT || now)); XR.lastQT = now;
+  if (rate > 120) { XR.fastT = (XR.fastT || 0) + dtq; if (XR.fastT > 800 && !XR.waved && COMP.src === 'boussole') { XR.waved = true; COMP.n = 0; COMP.c = COMP.s = 0; COMP.cells.clear(); COMP.hb = []; XR.calWarn = false; } }
+  else if (rate < 60) { XR.fastT = 0; XR.waved = false; }
   /* boussole et image ne sont pas synchronisées : on n'utilise que les instants où le téléphone tourne lentement */
-  if (COMP.R && now - COMP.t < 100 && COMP.t > XR.startT) { if (rate < 25) addDelta(toA(deltaFrom(COMP.R, q)), 'boussole'); return; }
-  if (!COMP.bridged && XR.frameNo <= 5 && COMP.src !== 'boussole') { COMP.bridged = true;
-    const p = (COMP.R && now - COMP.t < 3000 && compassStable(700)) ? { R: COMP.R } : (COMP.pre && COMP.pre.stable && now - COMP.pre.t < 4000 ? COMP.pre : null);
-    if (p) addDelta(toA(deltaFrom(p.R, q)), 'mesure avant lancement'); }
+  if (COMP.R && now - COMP.t < 100 && COMP.t > XR.startT) { if (rate < 25) { const f = m4dir(XR.MAi, quatM3(q).filter((_, i) => i % 3 === 2).map(v => -v)); addDelta(toA(deltaFrom(COMP.R, q)), 'boussole', pos, Math.hypot(f[0], f[2]) > .3 ? Math.atan2(f[0], -f[2]) * R2D : null); } return; }
+  if (!COMP.bridged && COMP.src !== 'boussole') { COMP.bridged = true; /* première image suivie : pont avec la dernière mesure d'avant lancement */
+    const m = COMP.R && now - COMP.t < 3000 ? compassStill(800) : null, R = m != null ? stillR(COMP.R, m) : (COMP.pre && COMP.pre.stable && now - COMP.pre.t < 4000 ? COMP.pre.R : null);
+    if (R && tiltOK(R, q)) addDelta(toA(deltaFrom(R, q)), 'mesure avant lancement', null); }
 }
 const compassReady = () => COMP.n >= (COMP.src === 'boussole' ? 20 : 1) && Math.hypot(COMP.c, COMP.s) > .5;
-const northA = () => { const d = Math.atan2(COMP.s, COMP.c) - decl() * D2R; return [Math.sin(d), 0, -Math.cos(d)]; }; /* nord géographique, repère A */
+const northA = () => { const d = headA() - decl() * D2R; return [Math.sin(d), 0, -Math.cos(d)]; }; /* nord géographique, repère A */
 
 /* ---------- Mode réalité augmentée (WebXR) ---------- */
 /* Une fois posée, la méridienne vit dans le repère d'une ancre ARCore (« repère A ») :
@@ -258,29 +326,30 @@ const m4tr = p => { const m = I4(); m[12] = p[0]; m[13] = p[1]; m[14] = p[2]; re
 function m4rinv(m) { const o = I4(); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[j * 4 + i] = m[i * 4 + j]; for (let i = 0; i < 3; i++) o[12 + i] = -(o[i] * m[12] + o[4 + i] * m[13] + o[8 + i] * m[14]); return o; }
 const m4dir = (m, d) => [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
 const m4pt = (m, p) => m4x(m, p).slice(0, 3);
-const XR = { session: null, ref: null, viewer: null, vHT: null, floorY: null, reticle: null, lastPose: null, depth: false, fmt: 'luminance-alpha', frameNo: 0, probes: [], sun: null, sunSrcT: 0, planes: [], prof: [], mesh: null, dirty: true, lastBuild: 0, lastHud: 0, todayZ: null, startT: 0, anchor: null, wantAnchor: null, MA: I4(), MAi: I4(), MAsrc: null, srcT: 0, htAnchor: null, lost: false, lostShown: false, lostT: 0, anchors: false };
-function mkProbe(z, special, dir) { const d = dir || dirZ(z); return { z, d, special, tF: d[1] < -1e-6 ? (MF.O[1] - MF.yF) / -d[1] : Infinity, tHT: null, nHT: null, hist: [], src: null }; }
-function xrSource(p, forceRef) {
-  if (!XR.session || !MF) return; const inA = !!XR.anchor && XR.htAnchor !== false && !forceRef, O = inA ? MF.O : m4pt(XR.MA, MF.O), d = inA ? p.d : m4dir(XR.MA, p.d); let ray;
+const XR = { session: null, ref: null, viewer: null, vHT: null, floorY: null, reticle: null, lastPose: null, depth: false, fmt: 'luminance-alpha', frameNo: 0, probes: [], sun: null, sunSrcT: 0, planes: [], prof: [], mesh: null, dirty: true, lastBuild: 0, lastHud: 0, todayZ: null, startT: 0, anchor: null, wantAnchor: null, MA: I4(), MAi: I4(), MAsrc: null, srcT: 0, fbins: null, lost: false, lostShown: false, lostT: 0, anchors: false };
+function mkProbe(z, special, dir) { const d = dir || dirZ(z); return { z, d, special, tF: d[1] < -1e-6 ? (MF.O[1] - MF.yF) / -d[1] : Infinity, tHT: null, nHT: null, hist: [], free: [], src: null }; }
+/* Les sources de hit-test sont exprimées dans le repère local (le plus sûr) et recréées quand ARCore déplace l'ancre. */
+function xrSource(p) {
+  if (!XR.session || !MF) return; const O = m4pt(XR.MA, MF.O), d = m4dir(XR.MA, p.d); let ray;
   try { ray = new XRRay({ x: O[0], y: O[1], z: O[2], w: 1 }, { x: d[0], y: d[1], z: d[2], w: 0 }); } catch (e) { return; }
-  if (!inA) XR.MAsrc = XR.MA;
-  XR.session.requestHitTestSource({ space: inA ? XR.anchor.anchorSpace : XR.ref, offsetRay: ray })
-    .then(src => { if (XR.probes.includes(p) || XR.sun === p) { if (p.src) p.src.cancel(); p.src = src; p.inA = inA; if (inA) XR.htAnchor = true; } else src.cancel(); })
-    .catch(() => { if (inA && !XR.htAnchor) { XR.htAnchor = false; xrSource(p, true); } });
+  XR.MAsrc = XR.MA;
+  XR.session.requestHitTestSource({ space: XR.ref, offsetRay: ray })
+    .then(src => { if (XR.probes.includes(p) || XR.sun === p) { if (p.src) p.src.cancel(); p.src = src; } else src.cancel(); }).catch(() => {});
 }
-function xrRefreshSources(t) { /* sources exprimées dans le repère local : on les recrée quand ARCore a déplacé l'ancre */
+function xrRefreshSources(t) {
   if (!XR.MAsrc || t - XR.srcT < 1000) return; const a = XR.MA, b = XR.MAsrc;
   if (Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]) < .02 && a[0] * b[0] + a[2] * b[2] > Math.cos(.5 * D2R)) return;
-  XR.srcT = t; XR.MAsrc = XR.MA; XR.probes.concat(XR.sun ? [XR.sun] : []).forEach(p => { if (p.src && !p.inA) xrSource(p, true); });
+  XR.srcT = t; XR.MAsrc = XR.MA; XR.probes.concat(XR.sun ? [XR.sun] : []).forEach(p => { if (p.src) xrSource(p); });
 }
 const dropSrc = p => { if (p && p.src) { try { p.src.cancel(); } catch (e) {} p.src = null; } };
-function xrMakeProbes() {
-  XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.sun = null;
+function xrMakeProbes(keep) { /* keep : petite rotation de la ligne, on garde ce qui a déjà été mesuré le long de chaque rayon */
+  const old = keep ? new Map(XR.probes.map(p => [p.z.toFixed(2), p])) : null;
+  XR.probes.forEach(dropSrc); if (!keep) { dropSrc(XR.sun); XR.sun = null; }
   const [lo, hi] = zRange(), d = dayInfo(nowMs()), zs = [];
-  let i = 0; for (let z = lo; z <= hi + 1e-9; z += 1.5, i++) zs.push({ z, sp: i % 4 === 0 });
-  BOUNDS.forEach(dec => zs.push({ z: S.lat - dec, sp: true })); zs.push({ z: d.z, sp: true, today: true });
+  let i = 0; for (let z = lo; z <= hi + 1e-9; z += 1.5, i++) zs.push({ z, sp: i % 2 === 0 });
+  BOUNDS.forEach(dec => zs.push({ z: zOf(dec), sp: true })); zs.push({ z: d.z, sp: true, today: true });
   zs.sort((a, b) => a.z - b.z);
-  XR.probes = zs.map(o => { const p = mkProbe(o.z, o.sp); p.today = !!o.today; return p; });
+  XR.probes = zs.map(o => { const p = mkProbe(o.z, o.sp); p.today = !!o.today; const q = old && old.get(o.z.toFixed(2)); if (q) { p.tHT = q.tHT; p.nHT = q.nHT; p.hist = q.hist; p.free = q.free; } return p; });
   XR.probes.forEach(p => { if (p.special) xrSource(p); });
   XR.todayZ = d.z; XR.dirty = true;
 }
@@ -289,61 +358,92 @@ function xrTodayProbe() { /* la date simulée a changé : on remplace seulement 
   const old = XR.probes.find(p => p.today); if (old) { dropSrc(old); XR.probes.splice(XR.probes.indexOf(old), 1); }
   const p = mkProbe(d.z, true); p.today = true; XR.probes.push(p); XR.probes.sort((a, b) => a.z - b.z); xrSource(p); XR.todayZ = d.z; XR.dirty = true;
 }
-function addPlane(pos, nrm) {
-  const n = norm([nrm[0], 0, nrm[2]]), d = dot(n, pos);
-  for (const pl of XR.planes) if (dot(pl.n, n) > .985 && Math.abs(pl.d - d) < .08) { pl.n = norm(lerp3(pl.n, n, .1)); pl.d = pl.d * .9 + d * .1; pl.y0 = Math.min(pl.y0, pos[1]); pl.y1 = Math.max(pl.y1, pos[1]); pl.c++; return; }
-  XR.planes.push({ n, d, y0: pos[1], y1: pos[1], c: 1 }); XR.dirty = true;
+/* Murs vus par le hit-test : plans verticaux bornés à ce qui a été observé (hauteur et largeur), avec une petite marge. */
+function addPlane(pos, nrm) { /* le plan passe par le centre des points touchés : une erreur d'orientation ne le décale pas là où on l'a vu */
+  const n = norm([nrm[0], 0, nrm[2]]);
+  for (const pl of XR.planes) if (dot(pl.n, n) > .985 && Math.abs(dot(pl.n, pos) - pl.d) < .08) { pl.c++; const a = Math.max(.01, 1 / pl.c);
+    pl.P = lerp3(pl.P, pos, a); pl.n = norm(lerp3(pl.n, n, a)); pl.tg = cross(UP, pl.n); pl.d = dot(pl.n, pl.P); const u = dot(pl.tg, pos);
+    pl.y0 = Math.min(pl.y0, pos[1]); pl.y1 = Math.max(pl.y1, pos[1]); pl.u0 = Math.min(pl.u0, u); pl.u1 = Math.max(pl.u1, u); return; }
+  const tg = cross(UP, n), u = dot(tg, pos); XR.planes.push({ n, P: pos, d: dot(n, pos), tg, u0: u, u1: u, y0: pos[1], y1: pos[1], c: 1 }); XR.dirty = true;
 }
-function depthT(p) { const now = performance.now(), v = p.hist.filter(h => now - h.ts < 4000).map(h => h.t); if (v.length < 3) return null; v.sort((a, b) => a - b); return v[v.length >> 1]; }
+const median = (a, k) => { if (a.length < k) return null; const v = a.slice().sort((x, y) => x - y); return v[v.length >> 1]; };
+const depthT = p => median(p.hist, 3), freeT = p => median(p.free, 3);
 function probeT(p) { /* première surface rencontrée : sol, murs vus par le hit-test, carte de profondeur */
-  let t = p.tF, nrm = UP;
+  let t = p.tF, nrm = UP; const free = freeT(p), td = depthT(p);
+  if (p.tHT != null && p.tHT < t - .01) { t = p.tHT; nrm = p.nHT; } /* ARCore a touché une surface sur ce rayon même : c'est la mesure la plus sûre */
+  const lim = p.tHT != null ? -1 : t;
   for (const pl of XR.planes) { if (pl.c < 2) continue; const den = dot(pl.n, p.d); if (Math.abs(den) < 1e-6) continue; const tt = (pl.d - dot(pl.n, MF.O)) / den;
-    if (tt > .1 && tt < t) { const y = MF.O[1] + p.d[1] * tt; if (y >= Math.max(MF.yF, pl.y0 - .5) && y <= pl.y1 + .6) { t = tt; nrm = den < 0 ? pl.n : mul(pl.n, -1); } } }
-  if (p.tHT != null && p.tHT < t - .01) { t = p.tHT; nrm = p.nHT; }
-  const td = depthT(p); if (td != null && td < t - .02) { t = td; nrm = null; }
+    if (!(tt > .1 && tt < lim && tt < t)) continue; const q = add(MF.O, mul(p.d, tt)), u = dot(pl.tg, q), up = Math.min(.15, Math.max(.05, (pl.y1 - pl.y0) / 2));
+    if (q[1] < Math.max(MF.yF, pl.y0 - .25) || q[1] > pl.y1 + up || u < pl.u0 - .3 || u > pl.u1 + .3) continue;
+    if ((free != null && free > tt + Math.max(.06, .04 * tt)) || (td != null && td > tt + Math.max(.08, .05 * tt))) continue; /* la profondeur voit au-delà : ce mur ne va pas jusque-là */
+    t = tt; nrm = den < 0 ? pl.n : mul(pl.n, -1); }
+  /* la carte de profondeur est floue près des coins et bruitée (quelques %) : elle ne l'emporte que si l'écart est net */
+  if (td != null && td < t - Math.max(.05, .06 * t)) { t = td; nrm = null; }
   return { t, nrm };
 }
 function depthMarch(view, di, probes) {
+  /* On avance le long de chaque rayon de la méridienne et on regarde, dans la carte de profondeur, quand il passe derrière une surface.
+     Au bord d'un objet (pilier, table), la carte mélange le premier plan et le fond : ces pixels sont ignorés,
+     sinon un objet posé à côté de la ligne la couperait à tort. */
   const V = m4mul(view.transform.inverse.matrix, XR.MA), PV = m4mul(view.projectionMatrix, V), T = di.normDepthBufferFromNormView.matrix, Wd = di.width, Hd = di.height, k = di.rawValueToMeters;
   let arr = null; try { arr = XR.fmt === 'float32' ? new Float32Array(di.data) : new Uint16Array(di.data); } catch (e) { arr = null; }
-  const read = (u, v) => { if (arr) { const du = T[0] * u + T[4] * v + T[12], dv = T[1] * u + T[5] * v + T[13], x = Math.floor(du * Wd), y = Math.floor(dv * Hd); return (x < 0 || y < 0 || x >= Wd || y >= Hd) ? 0 : arr[y * Wd + x] * k; } try { return di.getDepthInMeters(u, v); } catch (e) { return 0; } };
-  const O = MF.O, now = performance.now();
+  const at = (x, y) => (x < 0 || y < 0 || x >= Wd || y >= Hd) ? 0 : arr[y * Wd + x] * k;
+  const edge = (x, y, c) => { /* écart à un plan local : grand au bord d'un objet, petit sur une surface continue */
+    const lim = Math.max(.08, .04 * c); for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1], [2, 0], [0, 2]]) { const a = at(x - dx, y - dy), b = at(x + dx, y + dy); if (!a || !b || Math.abs(a + b - 2 * c) > lim) return true; } return false; };
+  const read = (u, v) => { if (!arr) { try { return [di.getDepthInMeters(u, v), false]; } catch (e) { return [0, false]; } }
+    const du = T[0] * u + T[4] * v + T[12], dv = T[1] * u + T[5] * v + T[13], x = Math.floor(du * Wd), y = Math.floor(dv * Hd), c = at(x, y); return [c, c > 0 && edge(x, y, c)]; };
+  const O = MF.O;
   for (const p of probes) {
-    const tMax = Math.min(p.tF, 12) + .2; let t = .2, prev = null, found = null;
+    const tMax = Math.min(p.tF, 12) + .2; let t = .2, prev = null, found = null, front = null;
     while (t < tMax) {
       const q = add(O, mul(p.d, t)), c = m4x(PV, q); let ok = false;
       if (c[3] > .05) { const nx = c[0] / c[3], ny = c[1] / c[3];
-        if (nx > -1 && nx < 1 && ny > -1 && ny < 1) { const dm = read((nx + 1) / 2, (1 - ny) / 2);
-          if (dm > 0) { ok = true; const vz = -(V[2] * q[0] + V[6] * q[1] + V[10] * q[2] + V[14]), diff = vz - dm;
-            if (diff >= -.015) { if (diff < .25 && prev) { found = prev.t + (t - prev.t) * (-prev.diff) / (diff - prev.diff); break; } prev = null; }
-            else prev = { t, diff }; } } }
+        if (nx > -1 && nx < 1 && ny > -1 && ny < 1) { const [dm, ed] = read((nx + 1) / 2, (1 - ny) / 2);
+          if (dm > 0 && !ed) { ok = true; const vz = -(V[2] * q[0] + V[6] * q[1] + V[10] * q[2] + V[14]), diff = vz - dm; if (diff < -Math.max(.04, .04 * dm)) front = t;
+            if (diff >= -.015) { if (diff < .25 && prev && Math.abs(dm - prev.dm) < Math.max(.12, .06 * dm)) { found = prev.t + (t - prev.t) * (-prev.diff) / (diff - prev.diff); break; } prev = null; }
+            else prev = { t, diff, dm }; } } }
       if (!ok) prev = null;
       t += Math.max(.02, .012 * t);
     }
-    if (found != null && O[1] + p.d[1] * found - MF.yF > .03) { p.hist.push({ t: found, ts: now }); if (p.hist.length > 7) p.hist.shift(); if (p !== XR.sun) XR.dirty = true; }
+    if (found != null && O[1] + p.d[1] * found - MF.yF > .05) { p.hist.push(found); if (p.hist.length > 7) p.hist.shift(); if (p !== XR.sun) XR.dirty = true; }
+    if (front != null) { p.free.push(found != null ? Math.min(front, found) : front); if (p.free.length > 7) p.free.shift(); }
   }
 }
 function xrUpdateProbes(frame, view) {
   const O = MF.O, all = XR.sun ? XR.probes.concat([XR.sun]) : XR.probes;
   for (const p of all) {
     if (!p.src) continue; const res = frame.getHitTestResults(p.src); if (!res.length) continue;
-    const hp = res[0].getPose(p.inA && XR.anchor ? XR.anchor.anchorSpace : XR.ref); if (!hp) continue;
-    let pos = [hp.transform.position.x, hp.transform.position.y, hp.transform.position.z]; const m = quatM3(hp.transform.orientation); let nrm = norm([m[1], m[4], m[7]]);
-    if (!(p.inA && XR.anchor)) { pos = m4pt(XR.MAi, pos); nrm = norm(m4dir(XR.MAi, nrm)); }
+    const hp = res[0].getPose(XR.ref); if (!hp) continue; const m = quatM3(hp.transform.orientation);
+    const pos = m4pt(XR.MAi, [hp.transform.position.x, hp.transform.position.y, hp.transform.position.z]), nrm = norm(m4dir(XR.MAi, [m[1], m[4], m[7]]));
     const t = dot(sub(pos, O), p.d);
     if (t > .1) { if (p !== XR.sun && (p.tHT == null || Math.abs(p.tHT - t) > .005)) XR.dirty = true; p.tHT = t; p.nHT = nrm; if (Math.abs(nrm[1]) < .35) addPlane(pos, nrm); }
   }
-  if (XR.depth && XR.frameNo % 3 === 0) { let di = null; try { di = frame.getDepthInformation(view); } catch (e) { XR.depth = false; } if (di) depthMarch(view, di, all); }
+  if (XR.depth) { let di = null; try { di = frame.getDepthInformation(view); } catch (e) { XR.depth = false; } if (di) { depthTex(di); if (XR.frameNo % 3 === 0) depthMarch(view, di, all); } }
 }
 function xrProfile() {
-  const O = MF.O, out = [];
-  for (const p of XR.probes) { const r = probeT(p); if (!isFinite(r.t) || r.t > 25) { if (out.length) out[out.length - 1].brk = true; continue; } out.push({ z: p.z, p: add(O, mul(p.d, r.t)), nrm: r.nrm, t: r.t, brk: false }); }
+  const O = MF.O; let out = [];
+  for (const p of XR.probes) { const r = probeT(p); if (!isFinite(r.t) || r.t > 25) { if (out.length) out[out.length - 1].hard = true; continue; } out.push({ z: p.z, d: p.d, p: add(O, mul(p.d, r.t)), nrm: r.nrm, t: r.t, dep: !r.nrm, brk: false }); }
+  const gap = (a, b) => { const L = len(sub(b.p, a.p)); if (L <= Math.max(.12, 2.5 * a.t * Math.abs(b.z - a.z) * D2R)) return false;
+    /* surface presque horizontale vue en rasant : les points sont naturellement plus espacés */
+    const h = (a.p[1] + b.p[1]) / 2; return !(Math.abs(a.p[1] - b.p[1]) < Math.max(.03, .02 * a.t) && h < O[1] - .05 && L <= 1.6 * (O[1] - h) * Math.abs(Math.tan(b.z * D2R) - Math.tan(a.z * D2R)) + .05); }, links = () => { for (let i = 0; i < out.length; i++) out[i].brk = !!out[i].hard || i === out.length - 1 || gap(out[i], out[i + 1]); };
+  links();
+  /* point isolé venu de la seule carte de profondeur : artefact au bord d'un objet (pixels « volants »), retiré */
+  out = out.filter((q, i) => !(q.dep && q.brk && (i === 0 || out[i - 1].brk))); links();
+  /* suites de points de profondeur : on les redresse sur un plan horizontal (plateau, marche) ou vertical (mur), moins bruité */
+  const runs = []; let cur = [];
+  for (const q of out) { if (q.dep) cur.push(q); if (!q.dep || q.brk) { if (cur.length) runs.push(cur); cur = []; } }
+  const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+  for (const r of runs) { if (r.length < 3) continue;
+    const hs = r.map(q => q.p[1]), mh = med(hs), ss = r.map(q => dot(sub(q.p, O), MF.n)), ms = med(ss);
+    if (r.every(q => Math.abs(q.p[1] - mh) < Math.max(.03, .015 * q.t)) && mh < O[1] - .05) r.forEach(q => { q.t = (O[1] - mh) / -q.d[1]; q.p = add(O, mul(q.d, q.t)); q.nrm = UP; });
+    else if (r.every((q, k) => Math.abs(ss[k] - ms) < .04) && Math.abs(dot(r[0].d, MF.n)) > .05) r.forEach(q => { q.t = ms / dot(q.d, MF.n); q.p = add(O, mul(q.d, q.t)); }); }
+  links();
   for (let i = 0; i < out.length; i++) if (!out[i].nrm) { const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)]; let tg = sub(b.p, a.p); if (len(tg) < 1e-6) tg = MF.n; let nn = norm(cross(norm(tg), MF.e)); if (dot(nn, sub(O, out[i].p)) < 0) nn = mul(nn, -1); out[i].nrm = nn; }
-  for (let i = 0; i < out.length - 1; i++) { const a = out[i], b = out[i + 1]; if (len(sub(b.p, a.p)) > Math.max(.12, 2.5 * a.t * Math.abs(b.z - a.z) * D2R)) a.brk = true; }
   const res = [], onF = q => q.p[1] - MF.yF < .02, zOf = q => Math.atan2(dot(sub(q, O), MF.n), -(q[1] - O[1])) * R2D;
   for (let i = 0; i < out.length; i++) { /* coin entre le sol et une paroi : on prolonge la paroi jusqu'au sol */
     res.push(out[i]); const a = out[i], b = out[i + 1]; if (!b || a.brk || onF(a) === onF(b)) continue;
-    const w = onF(a) ? b : a, w2 = onF(a) ? out[i + 2] : out[i - 1]; if (!w2 || w2.brk || (onF(a) ? b.brk : false) || onF(w2) || Math.abs(w2.p[1] - w.p[1]) < .005) continue;
+    const w = onF(a) ? b : a, w2 = onF(a) ? out[i + 2] : out[i - 1]; if (!w2 || w2.brk || (onF(a) ? b.brk : false) || onF(w2)) continue;
+    const dy = Math.abs(w2.p[1] - w.p[1]), dh = Math.hypot(w2.p[0] - w.p[0], w2.p[2] - w.p[2]); if (dy < .02 || dy < 2 * dh) continue;
     const q = lerp3(w.p, w2.p, (MF.yF - w.p[1]) / (w2.p[1] - w.p[1])), zq = zOf(q);
     if (zq > Math.min(a.z, b.z) && zq < Math.max(a.z, b.z)) res.push({ z: zq, p: [q[0], MF.yF, q[2]], nrm: w.nrm, t: len(sub(q, O)), brk: false });
   }
@@ -352,23 +452,28 @@ function xrProfile() {
 function xrSpot(sun, t) {
   if (sun.alt <= .3) return null;
   const v = norm(mul(sun.w, -1));
-  if (!XR.sun || dot(XR.sun.d, v) < Math.cos(.5 * D2R)) { if (!XR.sun) XR.sun = mkProbe(null, true, v); else { const s = XR.sun; dropSrc(s); s.d = v; s.tF = v[1] < -1e-6 ? (MF.O[1] - MF.yF) / -v[1] : Infinity; s.tHT = null; s.hist = []; s.needSrc = true; } if (!XR.sun.src) XR.sun.needSrc = true; }
+  if (!XR.sun || dot(XR.sun.d, v) < Math.cos(.5 * D2R)) { if (!XR.sun) XR.sun = mkProbe(null, true, v); else { const s = XR.sun, big = dot(s.d, v) < Math.cos(3 * D2R); s.d = v; s.tF = v[1] < -1e-6 ? (MF.O[1] - MF.yF) / -v[1] : Infinity; if (big) { dropSrc(s); s.tHT = null; s.hist = []; s.free = []; } s.needSrc = true; } if (!XR.sun.src) XR.sun.needSrc = true; }
   if (XR.sun.needSrc && t - XR.sunSrcT > 800) { XR.sun.needSrc = false; XR.sunSrcT = t; xrSource(XR.sun); }
   const r = probeT(XR.sun); if (!isFinite(r.t) || r.t > 30) return null;
   const p = add(MF.O, mul(XR.sun.d, r.t)), nrm = r.nrm || (p[1] - MF.yF < .03 ? UP : norm([-XR.sun.d[0], 0, -XR.sun.d[2]]));
   return { p, nrm, t: r.t };
 }
 async function startXR() {
-  COMP.pre = (COMP.R && performance.now() - COMP.t < 600) ? { R: COMP.R, t: COMP.t, stable: compassStable(1000) } : null; COMP.bridged = false;
+  const m0 = compassStill(1000); COMP.pre = (COMP.R && performance.now() - COMP.t < 600) ? { R: stillR(COMP.R, m0), t: COMP.t, stable: m0 != null } : null; COMP.bridged = false;
   const ui = $('ui');
-  const init = { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors', 'depth-sensing'], domOverlay: { root: ui }, depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] } };
-  let session;
-  try { session = await navigator.xr.requestSession('immersive-ar', init); }
-  catch (e) { try { session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors'], domOverlay: { root: ui } }); } catch (e2) { landingNote('La réalité augmentée n’a pas démarré (' + (e2.message || e2.name) + '). Essaie le mode boussole.', true); return; } }
+  /* formats de la carte de profondeur : la liste a changé selon les versions de Chrome ; un format inconnu fait échouer la demande, on essaie donc plusieurs listes */
+  const base = { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors'], domOverlay: { root: ui } }, tries = [['luminance-alpha', 'unsigned-short', 'float32'], ['luminance-alpha', 'float32'], ['unsigned-short', 'float32'], null];
+  let session = null, err = null;
+  for (const fmts of tries) {
+    const init = fmts ? Object.assign({}, base, { optionalFeatures: base.optionalFeatures.concat(['depth-sensing']), depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: fmts } }) : base;
+    try { session = await navigator.xr.requestSession('immersive-ar', init); break; } catch (e) { err = e; }
+  }
+  if (!session) { landingNote('La réalité augmentée n’a pas démarré (' + (err && (err.message || err.name)) + '). Essaie le mode boussole.', true); return; }
   XR.session = session; XR.startT = performance.now(); XR.frameNo = 0; XR.qHist = []; COMP.n = 0; COMP.c = COMP.s = 0; COMP.src = ''; S.mode = 'xr'; enterUI('xr');
   session.addEventListener('end', onXREnd);
+  session.addEventListener('select', () => { if (S.phase === 'xr-ready') xrPose(); }); /* sans interface superposée, toucher l'écran pose la méridienne */
   window.addEventListener('deviceorientationabsolute', onAbs); startAbsSensor();
-  getGeo();
+  if (!S.geo) getGeo();
   const gl = GLR.gl;
   try { if (gl.makeXRCompatible) await gl.makeXRCompatible(); } catch (e) { console.warn(e); /* contexte déjà créé avec xrCompatible */ }
   try {
@@ -388,6 +493,7 @@ async function startXR() {
 function onRefReset(ev) { /* ARCore a déplacé l'origine du repère local */
   const T = ev && ev.transform;
   if (!MF) { /* pas encore posée : le sol, la pose en attente et le nord mesuré passent dans le nouveau repère */
+    XR.fbins = null; COMP.cells.clear(); COMP.hb = [];
     if (T) { const Ti = T.inverse.matrix; if (XR.floorY != null) XR.floorY -= T.matrix[13];
       if (XR.pending) XR.pending = { O: m4pt(Ti, XR.pending.O), yF: XR.pending.yF - T.matrix[13] };
       if (COMP.n) { const e = Math.atan2(COMP.s, COMP.c), r = Math.hypot(COMP.c, COMP.s), v = m4dir(Ti, [Math.sin(e), 0, -Math.cos(e)]), e2 = Math.atan2(v[0], -v[2]); COMP.c = r * Math.cos(e2); COMP.s = r * Math.sin(e2); } }
@@ -398,6 +504,11 @@ function onRefReset(ev) { /* ARCore a déplacé l'origine du repère local */
   if (ev && ev.transform) { XR.MA = m4mul(ev.transform.inverse.matrix, XR.MA); XR.MAi = m4rinv(XR.MA); if (XR.floorY != null) XR.floorY = MF.yF + XR.MA[13]; xrMakeProbes(); }
   else { XR.lost = true; toast('Repère perdu : repose la méridienne (Réglages).'); }
 }
+function floorAdd(y) { /* le sol est la surface horizontale la plus basse vue souvent, pas la dernière visée (table, estrade) */
+  const B = XR.fbins || (XR.fbins = new Map()), k = Math.round(y / .03), b = B.get(k) || { n: 0, s: 0 }; b.n++; b.s += y; B.set(k, b);
+  let best = null; for (const [kk, v] of B) if (v.n >= 6 && (best == null || kk < best)) best = kk; if (best == null) return;
+  let n = 0, sum = 0; for (const kk of [best - 1, best, best + 1]) { const v = B.get(kk); if (v) { n += v.n; sum += v.s; } } XR.floorY = sum / n;
+}
 function xrFrame(t, frame) { frame.session.requestAnimationFrame(xrFrame); try { xrStep(t, frame); } catch (e) { reportError(e); } }
 function xrStep(t, frame) {
   const layer = XR.session.renderState.baseLayer, gl = GLR.gl; if (!layer) return;
@@ -406,12 +517,12 @@ function xrStep(t, frame) {
   XR.frameNo++; XR.lastPose = pose;
   const view = pose.views[0], tp = pose.transform.position, camR = [tp.x, tp.y, tp.z];
   let extra = null, lost = !!pose.emulatedPosition;
-  if (!lost && !XR.lostShown) compassSample(pose.transform.orientation);
+  if (!lost && !XR.lostShown) compassSample(pose);
   if (!MF) {
     XR.MA = I4(); XR.MAi = I4(); XR.reticle = null;
     const res = XR.vHT && !lost ? frame.getHitTestResults(XR.vHT) : [];
     if (res.length) { const hp = res[0].getPose(XR.ref); if (hp) { const m = quatM3(hp.transform.orientation), p = [hp.transform.position.x, hp.transform.position.y, hp.transform.position.z];
-      if (m[4] > .85 && p[1] < camR[1] - .25) { XR.reticle = p; XR.floorY = XR.floorY == null ? p[1] : XR.floorY * .8 + p[1] * .2; } } }
+      if (m[4] > .85 && p[1] < camR[1] - .25) { XR.reticle = p; floorAdd(p[1]); } } }
     if (XR.floorY != null && S.phase === 'xr-scan') setPhase('xr-ready');
     if (XR.pending) { if (compassReady()) xrDoPose(XR.pending.O, XR.pending.yF);
       else if (!XR.pendWarn && t - XR.pendT > 6000) { XR.pendWarn = true; msg('Le téléphone ne transmet pas sa boussole. Touche ✕, puis relance en le gardant immobile une seconde pendant le lancement.'); } }
@@ -419,7 +530,7 @@ function xrStep(t, frame) {
   }
   if (MF) {
     if (XR.wantAnchor && frame.createAnchor) { const w = XR.wantAnchor; XR.wantAnchor = null;
-      try { frame.createAnchor(new XRRigidTransform({ x: w[0], y: w[1], z: w[2] }, { x: 0, y: 0, z: 0, w: 1 }), XR.ref).then(a => { if (!MF) { try { a.delete(); } catch (e) {} return; } XR.anchor = a; xrMakeProbes(); }).catch(() => {}); } catch (e) { /* ancres indisponibles */ } }
+      try { frame.createAnchor(new XRRigidTransform({ x: w[0], y: w[1], z: w[2] }, { x: 0, y: 0, z: 0, w: 1 }), XR.ref).then(a => { if (!MF) { try { a.delete(); } catch (e) {} return; } XR.anchor = a; xrMakeProbes(true); }).catch(() => {}); } catch (e) { /* ancres indisponibles */ } }
     if (XR.anchor) { const ap = frame.getPose(XR.anchor.anchorSpace, XR.ref), tracked = !frame.trackedAnchors || frame.trackedAnchors.has(XR.anchor);
       if (ap && tracked) { XR.MA = new Float32Array(ap.transform.matrix); XR.MAi = new Float32Array(ap.transform.inverse.matrix); } else lost = true; }
     if (XR.lost) lost = true;
@@ -427,9 +538,9 @@ function xrStep(t, frame) {
       if (XR.dirty && t - XR.lastBuild > 200) { XR.prof = xrProfile(); XR.mesh = buildStatic(XR.prof); XR.dirty = false; XR.lastBuild = t; } }
   }
   xrLost(lost && !!MF, t);
-  const cam = m4pt(XR.MAi, camR), sun = sunNow(), spot = MF && !lost ? xrSpot(sun, t) : null, dyn = lost && MF ? null : buildDynamic(cam, spot, sun.w, extra);
+  const cam = m4pt(XR.MAi, camR), sun = sunNow(), spot = XR.lastSpot = MF && !lost ? xrSpot(sun, t) : null, dyn = lost && MF ? null : buildDynamic(cam, spot, sun.w, extra);
   for (const v of pose.views) { const vp = layer.getViewport(v); gl.viewport(vp.x, vp.y, vp.width, vp.height);
-    if (!(lost && MF)) glDraw(v.projectionMatrix, m4mul(v.transform.inverse.matrix, XR.MA), [{ arr: XR.mesh && XR.mesh.N }, { arr: XR.mesh && XR.mesh.A, add: true }, { arr: dyn && dyn.A, add: true }, { arr: dyn && dyn.N }]); }
+    if (!(lost && MF)) glDraw(v.projectionMatrix, m4mul(v.transform.inverse.matrix, XR.MA), [{ arr: XR.mesh && XR.mesh.N }, { arr: XR.mesh && XR.mesh.A, add: true }, { arr: dyn && dyn.A, add: true }, { arr: dyn && dyn.N }], MF ? vp : null); }
   if (t - XR.lastHud > 100) { XR.lastHud = t; hud(view.projectionMatrix, m4mul(view.transform.inverse.matrix, XR.MA), window.innerWidth, window.innerHeight, sun, cam, lost ? [] : XR.prof); }
 }
 function xrLost(lost, t) { /* suivi perdu : on cache la méridienne plutôt que de l'afficher au mauvais endroit */
@@ -449,21 +560,26 @@ function xrPose() {
 }
 function xrDoPose(O, yF) {
   XR.pending = null; S.aimed = false;
-  if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.MA = m4tr(O); XR.MAi = m4rinv(XR.MA); XR.anchor = null; XR.lost = false; XR.htAnchor = null; XR.wantAnchor = XR.anchors ? O : null;
-  XR.planes = []; S.adj = 0; setFrame([0, 0, 0], yF - O[1], northA()); XR.northVer = COMP.ver; XR.northDecl = decl(); XR.northT = performance.now();
+  if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.MA = m4tr(O); XR.MAi = m4rinv(XR.MA); XR.anchor = null; XR.lost = false; XR.wantAnchor = XR.anchors ? O : null;
+  XR.planes = []; S.adj = 0; shiftCells(O); setFrame([0, 0, 0], yF - O[1], northA()); XR.northVer = COMP.ver; XR.northDecl = decl(); XR.northT = performance.now();
   xrMakeProbes(); XR.mesh = null; setPhase('xr-posed');
-  toast('Regarde le long de la ligne\u00a0: les murs et les reliefs sont détectés au fur et à mesure.');
+  toast(COMP.src === 'boussole' ? 'Regarde le long de la ligne\u00a0: les murs et les reliefs sont détectés au fur et à mesure.' : 'La boussole ne répond pas pendant la réalité augmentée\u00a0: le nord vient de la mesure faite au lancement (quelques degrés près).');
+}
+function compassSpread() { /* écart entre les directions visées : grand si la boussole est mal calibrée */
+  const a = COMP.hb.filter(h => h && h.n >= 40).map(h => Math.atan2(h.s, h.c)); let m = 0;
+  for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) m = Math.max(m, Math.abs(w180((a[i] - a[j]) * R2D))); return m;
 }
 function xrRefineNorth(t) { /* nouvelles mesures de la boussole : la ligne se cale sur la moyenne, par pas d'au moins 0,7° */
   if (!compassReady() || t - XR.northT < 1500 || t - (XR.northChk || 0) < 400) return; XR.northChk = t;
+  if (!XR.calWarn && compassSpread() > 6) { XR.calWarn = true; toast('La boussole semble mal calibrée\u00a0: fais deux ou trois « 8 » avec le téléphone, la ligne se recalera seule.'); }
   const D = decl(); if (COMP.ver === XR.northVer && D === XR.northDecl) return; XR.northVer = COMP.ver; XR.northDecl = D;
   const nA = northA();
-  if (Math.acos(Math.max(-1, Math.min(1, dot(nA, MF.n0)))) > .7 * D2R) { MF.n0 = nA; applyAdj(); xrMakeProbes(); XR.northT = t; }
+  if (Math.acos(Math.max(-1, Math.min(1, dot(nA, MF.n0)))) > .7 * D2R) { MF.n0 = nA; applyAdj(); xrMakeProbes(true); XR.northT = t; }
 }
-function xrUnpose() { XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.probes = []; XR.sun = null; XR.planes = []; XR.prof = []; XR.mesh = null; if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.anchor = null; XR.wantAnchor = null; XR.pending = null; XR.lost = false; XR.MA = I4(); XR.MAi = I4(); XR.MAsrc = null; XR.htAnchor = null; MF = null; }
+function xrUnpose() { XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.probes = []; XR.sun = null; XR.planes = []; XR.prof = []; XR.mesh = null; if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.anchor = null; XR.wantAnchor = null; XR.pending = null; XR.lost = false; XR.MA = I4(); XR.MAi = I4(); XR.MAsrc = null; MF = null; }
 function onXREnd() {
   xrUnpose();
-  Object.assign(XR, { session: null, ref: null, viewer: null, vHT: null, floorY: null, reticle: null, lastPose: null, dirty: true, todayZ: null, lostShown: false });
+  Object.assign(XR, { session: null, ref: null, viewer: null, vHT: null, floorY: null, fbins: null, reticle: null, lastPose: null, dirty: true, todayZ: null, lostShown: false });
   MF = null; leaveUI();
 }
 
@@ -506,7 +622,7 @@ async function startFB() {
   const vid = $('cam');
   try { FB.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); vid.srcObject = FB.stream; await vid.play().catch(() => {}); }
   catch (e) { toast('Caméra indisponible (' + (e.name || e.message) + ').'); }
-  getGeo();
+  if (!S.geo) getGeo();
   window.addEventListener('deviceorientationabsolute', fbOri); window.addEventListener('deviceorientation', fbOri);
   S.adj = 0; S.aimed = false; FB.hasNorth = false; setFrame([0, S.H, 0], 0, [0, 0, -1]); FB.dirty = true; setPhase('fb-run');
   toast(`Sol supposé ${String(S.H).replace('.', ',')} m sous le téléphone. Ajoute un mur dans Réglages.`);
@@ -585,7 +701,7 @@ function simOut() { $('simDayO').textContent = fmt(nowMs(), { weekday: 'long', d
 function simFromSliders() { const y = new Date(nowMs()).getFullYear(), m = +$('simMin').value; S.sim = true; S.simMs = new Date(y, 0, 1 + +$('simDay').value, Math.floor(m / 60), m % 60).getTime(); $('bReal').setAttribute('aria-pressed', 'false'); simOut(); geoChanged(false); }
 function syncSet() { $('hH').value = S.H; $('hHO').textContent = String(S.H.toFixed(2)).replace('.', ',') + ' m'; $('hF').value = S.fovL; $('hFO').textContent = S.fovL + '°'; }
 function geoChanged(full) { if (!MF) return; if (S.mode === 'xr') { if (full) xrMakeProbes(); } else FB.dirty = true; }
-function rotate(deg) { if (!MF) return; S.adj += deg; applyAdj(); if (S.mode === 'xr') xrMakeProbes(); else FB.dirty = true; }
+function rotate(deg) { if (!MF) return; S.adj += deg; applyAdj(); if (S.mode === 'xr') xrMakeProbes(true); else FB.dirty = true; }
 function getGeo() {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(p => { S.lat = p.coords.latitude; S.lon = p.coords.longitude; S.geo = true; DAYC = null; if (MF) { applyAdj(); geoChanged(true); } },
@@ -628,15 +744,16 @@ async function init() {
   let glOK = false; try { glOK = glInit($('gl')); } catch (e) { console.error(e); }
   if (!glOK) { b.textContent = 'WebGL indisponible'; landingNote('Ce navigateur ne peut pas afficher la méridienne en 3D.', true); return; }
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) || force;
-  if (mobile) $('qrBox').hidden = true;
+  if (mobile) { $('qrBox').hidden = true; getGeo(); } /* la position est demandée dès l'accueil : pendant la réalité augmentée, la demande pourrait rester cachée */
+  $('ui').addEventListener('beforexrselect', e => e.preventDefault());
   if (!window.isSecureContext) { b.textContent = 'Adresse non sécurisée'; landingNote('La caméra et les capteurs demandent une adresse en https://.', true); return; }
   let xr = false; try { xr = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) { xr = false; }
   const cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   if (force === 'boussole') xr = false;
-  if (xr) { b.textContent = 'Lancer la réalité augmentée'; b.disabled = false; b.onclick = startXR; landingNote('Les murs et les reliefs sont détectés automatiquement. Autorise la caméra et la position, et garde le téléphone immobile pendant le lancement.'); }
+  if (xr) { b.textContent = 'Lancer la réalité augmentée'; b.disabled = false; b.onclick = startXR; landingNote('Les murs et les reliefs sont détectés automatiquement. Autorise la caméra et la position. Conseil : fais d’abord deux ou trois « 8 » avec le téléphone pour calibrer sa boussole, puis garde-le immobile pendant le lancement.'); }
   else if (mobile && cam) { b.textContent = 'Lancer en mode boussole'; b.disabled = false; b.onclick = startFB; landingNote('Ce navigateur ne gère pas la réalité augmentée du web : le sol est supposé plat et les murs se placent en les visant.'); }
   else { b.hidden = true; landingNote('Ouvre cette page sur un téléphone : Android avec Chrome pour la version complète, iPhone en mode boussole.'); }
 }
 init();
-window.__mer = { S, XR, FB, COMP, get MF() { return MF; }, sunAt, dayInfo, m4mul, m4x, decl };
+window.__mer = { S, XR, FB, COMP, get MF() { return MF; }, sunAt, dayInfo, m4mul, m4x, decl, hitAt, BOUNDS, nowMs, compassSpread };
 })();
