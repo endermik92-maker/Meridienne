@@ -195,10 +195,16 @@ function glDraw(P, V, lists) {
 }
 
 /* ---------- Boussole (Android) ---------- */
-/* Deux sources : l'événement deviceorientationabsolute et le capteur AbsoluteOrientationSensor.
-   On l'écoute dès l'ouverture de la page : si Chrome cesse de la transmettre pendant la réalité augmentée,
-   la dernière mesure prise juste avant le lancement sert de référence, à condition que le téléphone soit resté immobile. */
-const COMP = { R: null, t: 0, c: 0, s: 0, n: 0, hist: [], pre: null, preUsed: false, src: '', qT: null, dR: null, dT: 0 };
+/* Le nord vient toujours des capteurs, jamais de la direction visée par le téléphone.
+   Deux sources : l'événement deviceorientationabsolute et le capteur AbsoluteOrientationSensor, écoutés dès l'ouverture de la page.
+   Si Chrome cesse de les transmettre pendant la réalité augmentée, la dernière mesure prise juste avant sert de pont,
+   à condition que le téléphone ait été immobile. La boussole donne le nord magnétique : on corrige de la déclinaison (wmm.js). */
+const COMP = { R: null, t: 0, c: 0, s: 0, n: 0, ver: 0, hist: [], pre: null, bridged: false, src: '', qT: null, dR: null, dT: 0 };
+let DECL = { lat: null, lon: null, v: 0 };
+function decl() { /* degrés, positive quand le nord magnétique est à l'est du nord géographique */
+  if (DECL.lat !== S.lat || DECL.lon !== S.lon) { let v = 0; try { if (typeof declinaison === 'function') v = declinaison(S.lat, S.lon, Date.now()); } catch (e) { v = 0; } DECL = { lat: S.lat, lon: S.lon, v: isFinite(v) ? v : 0 }; }
+  return DECL.v;
+}
 const camHeading = R => { const f = [-R[2], -R[5]], u = [R[1], R[4]]; const v = Math.hypot(f[0], f[1]) > .35 ? f : u; return Math.atan2(v[0], v[1]) * R2D; };
 function compassIn(R, fromDO) {
   const now = performance.now(); COMP.R = R; COMP.t = now; if (fromDO) { COMP.dR = R; COMP.dT = now; }
@@ -218,20 +224,31 @@ function startAbsSensor() {
     sn.addEventListener('error', () => {}); sn.start(); COMP.sensor = sn;
   } catch (e) { /* capteur non disponible */ }
 }
-const compassStable = () => { const h = COMP.hist; if (h.length < 5) return false; let mx = 0; for (const x of h) mx = Math.max(mx, Math.abs(w180(x.h - h[h.length - 1].h))); return mx < 5; };
+const compassStable = (win = 1500) => { const h = COMP.hist; if (!h.length) return false; const t1 = h[h.length - 1].t, v = h.filter(x => t1 - x.t <= win); if (v.length < 5) return false; let mx = 0; for (const x of v) mx = Math.max(mx, Math.abs(w180(x.h - v[v.length - 1].h))); return mx < 4; };
 function deltaFrom(R, q) { /* écart de cap entre le repère WebXR et le vrai repère Est-Nord-Haut */
   const Res = m3mul(R, m3rz(-screenAngle())), X = quatM3(q), Q = [X[0], X[1], X[2], -X[6], -X[7], -X[8], X[3], X[4], X[5]], Y = m3mulT(Res, Q);
   return Math.atan2(Y[3] - Y[1], Y[0] + Y[4]);
 }
-function compassSample(q) {
-  const now = performance.now();
-  if (COMP.R && now - COMP.t < 300 && COMP.t > XR.startT) { const d = deltaFrom(COMP.R, q); COMP.c = COMP.c * .95 + Math.cos(d) * .05; COMP.s = COMP.s * .95 + Math.sin(d) * .05; COMP.n++; COMP.src = 'boussole'; return; }
-  if (!COMP.preUsed && COMP.pre && XR.frameNo <= 3) { COMP.preUsed = true;
-    if (COMP.pre.stable && now - COMP.pre.t < 2500) { const d = deltaFrom(COMP.pre.R, q); COMP.c = Math.cos(d); COMP.s = Math.sin(d); COMP.n = 16; COMP.src = 'mesure avant lancement'; } }
+function addDelta(d, src) { /* moyenne de toutes les mesures (fenêtre glissante d’environ 100 mesures), valeurs aberrantes écartées */
+  if (src === 'boussole' && COMP.src !== 'boussole') { COMP.n = 0; COMP.c = COMP.s = 0; } /* les mesures en direct remplacent le pont */
+  if (COMP.n > 60 && Math.abs(w180((d - Math.atan2(COMP.s, COMP.c)) * R2D)) > 30) return;
+  const a = Math.max(.01, 1 / (COMP.n + 1)); COMP.c += (Math.cos(d) - COMP.c) * a; COMP.s += (Math.sin(d) - COMP.s) * a; COMP.n++; COMP.ver++; COMP.src = src;
 }
-const compassReady = () => COMP.n > 15 && Math.hypot(COMP.c, COMP.s) > .5;
-const northFromCompass = () => { const d = Math.atan2(COMP.s, COMP.c); return [Math.sin(d), 0, -Math.cos(d)]; };
-const camForwardH = q => { const m = quatM3(q), f = [-m[2], 0, -m[8]]; return len(f) < 1e-3 ? [0, 0, -1] : norm(f); };
+/* Les mesures sont rangées dans le repère A (celui de l'ancre une fois la méridienne posée, le repère local avant) :
+   si ARCore recale son repère local, l'estimation du nord reste juste. */
+const toA = d => { const v = m4dir(XR.MAi, [Math.sin(d), 0, -Math.cos(d)]); return Math.atan2(v[0], -v[2]); };
+function compassSample(q) {
+  const now = performance.now(); let rate = Infinity; /* vitesse de rotation du téléphone sur les 200 dernières ms, en °/s */
+  const H = XR.qHist || (XR.qHist = []); H.push({ t: now, q: { x: q.x, y: q.y, z: q.z, w: q.w } }); while (H.length > 2 && now - H[1].t > 200) H.shift();
+  if (now - H[0].t > 120) { let mx = 0; for (const h of H) { const p = h.q, dq = Math.abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w); mx = Math.max(mx, 2 * Math.acos(Math.min(1, dq)) * R2D); } rate = mx / ((now - H[0].t) / 1000); }
+  /* boussole et image ne sont pas synchronisées : on n'utilise que les instants où le téléphone tourne lentement */
+  if (COMP.R && now - COMP.t < 100 && COMP.t > XR.startT) { if (rate < 25) addDelta(toA(deltaFrom(COMP.R, q)), 'boussole'); return; }
+  if (!COMP.bridged && XR.frameNo <= 5 && COMP.src !== 'boussole') { COMP.bridged = true;
+    const p = (COMP.R && now - COMP.t < 3000 && compassStable(700)) ? { R: COMP.R } : (COMP.pre && COMP.pre.stable && now - COMP.pre.t < 4000 ? COMP.pre : null);
+    if (p) addDelta(toA(deltaFrom(p.R, q)), 'mesure avant lancement'); }
+}
+const compassReady = () => COMP.n >= (COMP.src === 'boussole' ? 20 : 1) && Math.hypot(COMP.c, COMP.s) > .5;
+const northA = () => { const d = Math.atan2(COMP.s, COMP.c) - decl() * D2R; return [Math.sin(d), 0, -Math.cos(d)]; }; /* nord géographique, repère A */
 
 /* ---------- Mode réalité augmentée (WebXR) ---------- */
 /* Une fois posée, la méridienne vit dans le repère d'une ancre ARCore (« repère A ») :
@@ -258,7 +275,7 @@ function xrRefreshSources(t) { /* sources exprimées dans le repère local : on 
 }
 const dropSrc = p => { if (p && p.src) { try { p.src.cancel(); } catch (e) {} p.src = null; } };
 function xrMakeProbes() {
-  XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.sun = null; XR.planes = [];
+  XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.sun = null;
   const [lo, hi] = zRange(), d = dayInfo(nowMs()), zs = [];
   let i = 0; for (let z = lo; z <= hi + 1e-9; z += 1.5, i++) zs.push({ z, sp: i % 4 === 0 });
   BOUNDS.forEach(dec => zs.push({ z: S.lat - dec, sp: true })); zs.push({ z: d.z, sp: true, today: true });
@@ -342,13 +359,13 @@ function xrSpot(sun, t) {
   return { p, nrm, t: r.t };
 }
 async function startXR() {
-  COMP.pre = (COMP.R && performance.now() - COMP.t < 600) ? { R: COMP.R, t: COMP.t, stable: compassStable() } : null; COMP.preUsed = false;
+  COMP.pre = (COMP.R && performance.now() - COMP.t < 600) ? { R: COMP.R, t: COMP.t, stable: compassStable(1000) } : null; COMP.bridged = false;
   const ui = $('ui');
   const init = { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors', 'depth-sensing'], domOverlay: { root: ui }, depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] } };
   let session;
   try { session = await navigator.xr.requestSession('immersive-ar', init); }
   catch (e) { try { session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors'], domOverlay: { root: ui } }); } catch (e2) { landingNote('La réalité augmentée n’a pas démarré (' + (e2.message || e2.name) + '). Essaie le mode boussole.', true); return; } }
-  XR.session = session; XR.startT = performance.now(); COMP.n = 0; COMP.c = COMP.s = 0; COMP.src = ''; S.mode = 'xr'; enterUI('xr');
+  XR.session = session; XR.startT = performance.now(); XR.frameNo = 0; XR.qHist = []; COMP.n = 0; COMP.c = COMP.s = 0; COMP.src = ''; S.mode = 'xr'; enterUI('xr');
   session.addEventListener('end', onXREnd);
   window.addEventListener('deviceorientationabsolute', onAbs); startAbsSensor();
   getGeo();
@@ -368,8 +385,16 @@ async function startXR() {
   setPhase('xr-scan');
   session.requestAnimationFrame(xrFrame);
 }
-function onRefReset(ev) { /* ARCore a déplacé l'origine : sans ancre, on applique le décalage fourni */
-  if (!MF || XR.anchor) return;
+function onRefReset(ev) { /* ARCore a déplacé l'origine du repère local */
+  const T = ev && ev.transform;
+  if (!MF) { /* pas encore posée : le sol, la pose en attente et le nord mesuré passent dans le nouveau repère */
+    if (T) { const Ti = T.inverse.matrix; if (XR.floorY != null) XR.floorY -= T.matrix[13];
+      if (XR.pending) XR.pending = { O: m4pt(Ti, XR.pending.O), yF: XR.pending.yF - T.matrix[13] };
+      if (COMP.n) { const e = Math.atan2(COMP.s, COMP.c), r = Math.hypot(COMP.c, COMP.s), v = m4dir(Ti, [Math.sin(e), 0, -Math.cos(e)]), e2 = Math.atan2(v[0], -v[2]); COMP.c = r * Math.cos(e2); COMP.s = r * Math.sin(e2); } }
+    else { XR.floorY = null; XR.pending = null; COMP.n = 0; COMP.c = COMP.s = 0; COMP.src = ''; setPhase('xr-scan'); }
+    return;
+  }
+  if (XR.anchor) return; /* l'ancre suit la pièce d'elle-même */
   if (ev && ev.transform) { XR.MA = m4mul(ev.transform.inverse.matrix, XR.MA); XR.MAi = m4rinv(XR.MA); if (XR.floorY != null) XR.floorY = MF.yF + XR.MA[13]; xrMakeProbes(); }
   else { XR.lost = true; toast('Repère perdu : repose la méridienne (Réglages).'); }
 }
@@ -380,26 +405,25 @@ function xrStep(t, frame) {
   const pose = XR.ref && frame.getViewerPose(XR.ref); if (!pose) { xrLost(!!MF, t); return; }
   XR.frameNo++; XR.lastPose = pose;
   const view = pose.views[0], tp = pose.transform.position, camR = [tp.x, tp.y, tp.z];
-  compassSample(pose.transform.orientation);
   let extra = null, lost = !!pose.emulatedPosition;
+  if (!lost && !XR.lostShown) compassSample(pose.transform.orientation);
   if (!MF) {
     XR.MA = I4(); XR.MAi = I4(); XR.reticle = null;
     const res = XR.vHT && !lost ? frame.getHitTestResults(XR.vHT) : [];
     if (res.length) { const hp = res[0].getPose(XR.ref); if (hp) { const m = quatM3(hp.transform.orientation), p = [hp.transform.position.x, hp.transform.position.y, hp.transform.position.z];
       if (m[4] > .85 && p[1] < camR[1] - .25) { XR.reticle = p; XR.floorY = XR.floorY == null ? p[1] : XR.floorY * .8 + p[1] * .2; } } }
     if (XR.floorY != null && S.phase === 'xr-scan') setPhase('xr-ready');
-    if (S.phase === 'xr-ready' && t - XR.lastHud > 95) msg(compassReady() ? 'Sol et nord trouvés (la flèche blanche montre le nord). Tiens le téléphone à l’endroit de l’œilleton, puis touche Poser.' : 'Sol trouvé. Boussole en attente… Tiens le téléphone à l’endroit de l’œilleton, puis touche Poser.');
-    const nArrow = compassReady() ? northFromCompass() : null;
-    extra = N => { if (!XR.reticle) return; const P = add(XR.reticle, [0, .003, 0]); ring(N, P, UP, .07, .085, C.white); disc(N, P, UP, .012, C.white, C.white, 12);
-      if (nArrow) { const e = cross(nArrow, UP), a = add(P, mul(nArrow, .1)), b = add(P, mul(nArrow, .3)), h = add(P, mul(nArrow, .38));
-        quad(N, add(a, mul(e, -.008)), add(b, mul(e, -.008)), add(b, mul(e, .008)), add(a, mul(e, .008)), C.white); tri(N, add(b, mul(e, -.035)), h, add(b, mul(e, .035)), C.white); } };
-  } else {
+    if (XR.pending) { if (compassReady()) xrDoPose(XR.pending.O, XR.pending.yF);
+      else if (!XR.pendWarn && t - XR.pendT > 6000) { XR.pendWarn = true; msg('Le téléphone ne transmet pas sa boussole. Touche ✕, puis relance en le gardant immobile une seconde pendant le lancement.'); } }
+    if (!MF) extra = N => { if (!XR.reticle || XR.pending) return; const P = add(XR.reticle, [0, .003, 0]); ring(N, P, UP, .07, .085, C.white); disc(N, P, UP, .012, C.white, C.white, 12); };
+  }
+  if (MF) {
     if (XR.wantAnchor && frame.createAnchor) { const w = XR.wantAnchor; XR.wantAnchor = null;
       try { frame.createAnchor(new XRRigidTransform({ x: w[0], y: w[1], z: w[2] }, { x: 0, y: 0, z: 0, w: 1 }), XR.ref).then(a => { if (!MF) { try { a.delete(); } catch (e) {} return; } XR.anchor = a; xrMakeProbes(); }).catch(() => {}); } catch (e) { /* ancres indisponibles */ } }
     if (XR.anchor) { const ap = frame.getPose(XR.anchor.anchorSpace, XR.ref), tracked = !frame.trackedAnchors || frame.trackedAnchors.has(XR.anchor);
       if (ap && tracked) { XR.MA = new Float32Array(ap.transform.matrix); XR.MAi = new Float32Array(ap.transform.inverse.matrix); } else lost = true; }
     if (XR.lost) lost = true;
-    if (!lost) { xrRefreshSources(t); xrTodayProbe(); xrUpdateProbes(frame, view);
+    if (!lost) { xrRefineNorth(t); xrRefreshSources(t); xrTodayProbe(); xrUpdateProbes(frame, view);
       if (XR.dirty && t - XR.lastBuild > 200) { XR.prof = xrProfile(); XR.mesh = buildStatic(XR.prof); XR.dirty = false; XR.lastBuild = t; } }
   }
   xrLost(lost && !!MF, t);
@@ -414,20 +438,29 @@ function xrLost(lost, t) { /* suivi perdu : on cache la méridienne plutôt que 
   XR.lostMsg = 'Repère perdu. Montre à nouveau la pièce au téléphone, sans masquer l’objectif\u00a0: la méridienne va revenir à sa place.';
   if (lost) msg(XR.lostMsg); else setPhase(S.phase);
 }
-function xrPose(viseNord) {
-  /* La méridienne est toujours la ligne nord–sud géographique. Sans boussole, on ne devine pas le nord :
-     on demande explicitement à l'utilisateur de se tourner vers le nord vrai. */
+function xrPose() {
+  /* La méridienne est toujours la ligne nord–sud géographique, quelle que soit la direction du téléphone :
+     le téléphone ne donne que la position de l'œilleton, le nord vient de la boussole. */
   if (!XR.lastPose || XR.floorY == null) return;
   const tp = XR.lastPose.transform.position, O = [tp.x, tp.y, tp.z];
   if (O[1] - XR.floorY < .2) { toast('Tiens le téléphone plus haut au-dessus du sol.'); return; }
-  if (!viseNord && !compassReady()) { setPhase('xr-north'); return; }
-  S.aimed = !!viseNord;
-  const north = S.aimed ? camForwardH(XR.lastPose.transform.orientation) : northFromCompass();
-  if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.MA = m4tr(O); XR.MAi = m4rinv(XR.MA); XR.anchor = null; XR.lost = false; XR.htAnchor = null; XR.wantAnchor = XR.anchors ? O : null;
-  S.adj = 0; setFrame([0, 0, 0], XR.floorY - O[1], north); xrMakeProbes(); XR.mesh = null; setPhase('xr-posed');
-  toast('Regarde le long de la ligne : les murs et les reliefs sont détectés au fur et à mesure.');
+  if (!compassReady()) { XR.pending = { O, yF: XR.floorY }; XR.pendT = performance.now(); XR.pendWarn = false; setPhase('xr-wait'); return; }
+  xrDoPose(O, XR.floorY);
 }
-function xrUnpose() { XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.probes = []; XR.sun = null; XR.planes = []; XR.prof = []; XR.mesh = null; if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.anchor = null; XR.wantAnchor = null; XR.lost = false; XR.MA = I4(); XR.MAi = I4(); XR.MAsrc = null; XR.htAnchor = null; MF = null; }
+function xrDoPose(O, yF) {
+  XR.pending = null; S.aimed = false;
+  if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.MA = m4tr(O); XR.MAi = m4rinv(XR.MA); XR.anchor = null; XR.lost = false; XR.htAnchor = null; XR.wantAnchor = XR.anchors ? O : null;
+  XR.planes = []; S.adj = 0; setFrame([0, 0, 0], yF - O[1], northA()); XR.northVer = COMP.ver; XR.northDecl = decl(); XR.northT = performance.now();
+  xrMakeProbes(); XR.mesh = null; setPhase('xr-posed');
+  toast('Regarde le long de la ligne\u00a0: les murs et les reliefs sont détectés au fur et à mesure.');
+}
+function xrRefineNorth(t) { /* nouvelles mesures de la boussole : la ligne se cale sur la moyenne, par pas d'au moins 0,7° */
+  if (!compassReady() || t - XR.northT < 1500 || t - (XR.northChk || 0) < 400) return; XR.northChk = t;
+  const D = decl(); if (COMP.ver === XR.northVer && D === XR.northDecl) return; XR.northVer = COMP.ver; XR.northDecl = D;
+  const nA = northA();
+  if (Math.acos(Math.max(-1, Math.min(1, dot(nA, MF.n0)))) > .7 * D2R) { MF.n0 = nA; applyAdj(); xrMakeProbes(); XR.northT = t; }
+}
+function xrUnpose() { XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.probes = []; XR.sun = null; XR.planes = []; XR.prof = []; XR.mesh = null; if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.anchor = null; XR.wantAnchor = null; XR.pending = null; XR.lost = false; XR.MA = I4(); XR.MAi = I4(); XR.MAsrc = null; XR.htAnchor = null; MF = null; }
 function onXREnd() {
   xrUnpose();
   Object.assign(XR, { session: null, ref: null, viewer: null, vHT: null, floorY: null, reticle: null, lastPose: null, dirty: true, todayZ: null, lostShown: false });
@@ -477,7 +510,7 @@ async function startFB() {
   window.addEventListener('deviceorientationabsolute', fbOri); window.addEventListener('deviceorientation', fbOri);
   S.adj = 0; S.aimed = false; FB.hasNorth = false; setFrame([0, S.H, 0], 0, [0, 0, -1]); FB.dirty = true; setPhase('fb-run');
   toast(`Sol supposé ${String(S.H).replace('.', ',')} m sous le téléphone. Ajoute un mur dans Réglages.`);
-  FB.t0 = performance.now(); FB.warned = false; FB.raf = requestAnimationFrame(fbLoop);
+  FB.t0 = performance.now(); FB.warned = false; FB.noNorth = false; FB.raf = requestAnimationFrame(fbLoop);
 }
 function fbLoop(t) { FB.raf = requestAnimationFrame(fbLoop); try { fbStep(t); } catch (e) { reportError(e); } }
 function fbStep(t) {
@@ -486,10 +519,11 @@ function fbStep(t) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   if (!FB.R) { if (t - FB.t0 > 4000 && !FB.warned) { FB.warned = true; toast('Capteurs d’orientation indisponibles sur ce navigateur.'); } return; }
-  const Res = m3mul(FB.R, m3rz(-screenAngle())), Wv = v => [v[0], v[2], -v[1]];
+  if (!FB.hasNorth) { if (!FB.noNorth && t - FB.t0 > 2500) { FB.noNorth = true; msg('Ce navigateur ne donne pas le nord\u00a0: la méridienne ne peut pas être orientée. Sur iPhone, autorise « Mouvement et orientation » quand Safari le demande, puis relance.'); } return; }
+  if (FB.noNorth) { FB.noNorth = false; setPhase(S.phase); }
+  const Res = m3mul(m3mul(m3rz(-decl() * D2R), FB.R), m3rz(-screenAngle())), Wv = v => [v[0], v[2], -v[1]];
   const right = Wv([Res[0], Res[3], Res[6]]), up = Wv([Res[1], Res[4], Res[7]]), back = Wv([Res[2], Res[5], Res[8]]), cam = MF.O;
   const V = m4view(right, up, back, cam), aspect = W / H, L = S.fovL * D2R, P = m4persp(aspect < 1 ? L : 2 * Math.atan(Math.tan(L / 2) / aspect), aspect, .03, 100);
-  if (!FB.hasNorth && !S.aimed && S.phase === 'fb-run' && t - FB.t0 > 2500) setPhase('fb-north'); /* orientation relative seule : le nord doit être visé */
   const dk = dayInfo(nowMs()).key; if (dk !== FB.dayKey) { FB.dayKey = dk; FB.dirty = true; }
   if (FB.dirty) { FB.prof = fbProfile(); FB.mesh = buildStatic(FB.prof); FB.dirty = false; }
   const fwd = mul(back, -1); FB.fwd = fwd; FB.reticle = null; if (fwd[1] < -.05) { const tt = (cam[1] - MF.yF) / -fwd[1]; if (tt < 15) FB.reticle = add(cam, mul(fwd, tt)); }
@@ -522,8 +556,8 @@ function hud(P, V, W, H, sun, cam, prof) {
       g.hidden = false;
     }
   }
-  if (S.debug) { const m = $('msg'); m.hidden = false; m.textContent = `mode ${S.mode} · nord : ${S.aimed ? 'visé' : (COMP.src || 'aucun')} (${COMP.n}) · ancre ${XR.anchor ? 'oui' : 'non'} · suivi ${XR.lostShown ? 'perdu' : 'ok'} · profondeur ${XR.depth ? 'oui' : 'non'} · murs ${XR.planes.length} · lat ${S.lat.toFixed(2)}${S.geo ? '' : ' (défaut)'}`; }
-  if (!$('pSet').hidden) $('northO').textContent = (S.aimed ? 'nord visé à la main' : 'nord de la boussole') + (S.adj ? `, ${S.adj > 0 ? '+' : ''}${S.adj}°` : '');
+  if (S.debug) { const m = $('msg'); m.hidden = false; m.textContent = `mode ${S.mode} · nord : ${S.mode === 'fb' ? (FB.hasNorth ? 'boussole' : 'aucun') : (COMP.src || 'aucun')} (${COMP.n}) · déclinaison ${decl().toFixed(1)}° · ancre ${XR.anchor ? 'oui' : 'non'} · suivi ${XR.lostShown ? 'perdu' : 'ok'} · profondeur ${XR.depth ? 'oui' : 'non'} · murs ${XR.planes.length} · lat ${S.lat.toFixed(2)}${S.geo ? '' : ' (défaut)'}`; }
+  if (!$('pSet').hidden) $('northO').textContent = S.adj ? `${S.adj > 0 ? '+' : ''}${S.adj}°` : 'aucun';
 }
 function msg(text) { const m = $('msg'); if (S.debug) return; m.textContent = text || ''; m.hidden = !text; }
 function toast(text) { msg(text); const id = ++toastT; setTimeout(() => { if (id === toastT) setPhase(S.phase); }, 5000); }
@@ -536,14 +570,13 @@ function setPhase(ph) {
   const act = $('bAct'), cross = $('cross'), info = {
     'xr-scan': ['Balaye doucement le sol avec le téléphone.', null, true],
     'xr-ready': ['Sol trouvé. Tiens le téléphone à l’endroit de l’œilleton, puis touche Poser.', 'Poser la méridienne', true],
-    'xr-north': ['Le téléphone ne trouve pas le nord. Sans changer de place, tourne-toi vers le nord géographique (repère connu, plan, autre boussole), puis touche Je suis face au nord.', 'Je suis face au nord', true],
-    'fb-north': ['Le téléphone ne trouve pas le nord. Tourne-toi vers le nord géographique (repère connu, plan, autre boussole), puis touche Je suis face au nord.', 'Je suis face au nord', true],
+    'xr-wait': ['Recherche du nord…', null, false],
     'xr-posed': [null, null, false],
     'fb-run': [null, null, false],
     'fb-wallA': ['Vise le pied du mur, là où il touche le sol.', 'Premier point', true],
     'fb-wallB': ['Vise un autre point du pied du même mur.', 'Deuxième point', true]
   }[ph] || [null, null, false];
-  msg(S.mode === 'xr' && MF && XR.lostShown ? XR.lostMsg : info[0]); act.hidden = !info[1]; if (info[1]) act.textContent = info[1]; act.classList.toggle('warn', ph.endsWith('north')); cross.hidden = !info[2];
+  msg(S.mode === 'xr' && MF && XR.lostShown ? XR.lostMsg : info[0]); act.hidden = !info[1]; if (info[1]) act.textContent = info[1]; cross.hidden = !info[2];
 }
 function closeSheets() { $('pSim').hidden = true; $('pSet').hidden = true; $('bSim').setAttribute('aria-pressed', 'false'); $('bSet').setAttribute('aria-pressed', 'false'); $('bottom').hidden = false; }
 function openSheet(id) { const was = !$(id).hidden; closeSheets(); if (was) return; $(id).hidden = false; $('bottom').hidden = true; $(id === 'pSim' ? 'bSim' : 'bSet').setAttribute('aria-pressed', 'true'); if (id === 'pSim') syncSim(); if (id === 'pSet') syncSet(); }
@@ -553,11 +586,6 @@ function simFromSliders() { const y = new Date(nowMs()).getFullYear(), m = +$('s
 function syncSet() { $('hH').value = S.H; $('hHO').textContent = String(S.H.toFixed(2)).replace('.', ',') + ' m'; $('hF').value = S.fovL; $('hFO').textContent = S.fovL + '°'; }
 function geoChanged(full) { if (!MF) return; if (S.mode === 'xr') { if (full) xrMakeProbes(); } else FB.dirty = true; }
 function rotate(deg) { if (!MF) return; S.adj += deg; applyAdj(); if (S.mode === 'xr') xrMakeProbes(); else FB.dirty = true; }
-function aimNorth() {
-  if (!MF) return; let f = null;
-  if (S.mode === 'xr' && XR.lastPose) { const g = m4dir(XR.MAi, camForwardH(XR.lastPose.transform.orientation)); f = norm([g[0], 0, g[2]]); } else if (FB.fwd) f = norm([FB.fwd[0], 0, FB.fwd[2]]);
-  if (!f) return; MF.n0 = f; S.adj = 0; S.aimed = true; applyAdj(); if (S.mode === 'xr') xrMakeProbes(); else FB.dirty = true; closeSheets(); toast('Nord enregistré\u00a0: la méridienne suit cette direction nord–sud.');
-}
 function getGeo() {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(p => { S.lat = p.coords.latitude; S.lon = p.coords.longitude; S.geo = true; DAYC = null; if (MF) { applyAdj(); geoChanged(true); } },
@@ -572,9 +600,7 @@ function drawQR() {
 }
 
 $('bAct').addEventListener('click', () => {
-  if (S.phase === 'xr-ready') xrPose(false);
-  else if (S.phase === 'xr-north') xrPose(true);
-  else if (S.phase === 'fb-north') { setPhase('fb-run'); aimNorth(); }
+  if (S.phase === 'xr-ready') xrPose();
   else if (S.phase === 'fb-wallA') { if (!FB.reticle) return toast('Vise le sol plus près.'); S.wallA = FB.reticle; setPhase('fb-wallB'); }
   else if (S.phase === 'fb-wallB') { if (!FB.reticle) return toast('Vise le sol plus près.'); const A = S.wallA, B = FB.reticle, al = sub(B, A);
     if (len(al) < .1) return toast('Choisis deux points plus écartés.');
@@ -589,7 +615,6 @@ $('simDay').addEventListener('input', simFromSliders); $('simMin').addEventListe
 $('bNoon').addEventListener('click', () => { const tn = dayInfo(nowMs()).tn; S.sim = true; S.simMs = tn; syncSim(); });
 $('bReal').addEventListener('click', () => { S.sim = false; syncSim(); });
 $('bRotL').addEventListener('click', () => rotate(1)); $('bRotR').addEventListener('click', () => rotate(-1));
-$('bAimN').addEventListener('click', aimNorth);
 $('bRepose').addEventListener('click', () => { xrUnpose(); closeSheets(); setPhase(XR.floorY != null ? 'xr-ready' : 'xr-scan'); });
 $('hH').addEventListener('input', () => { S.H = +$('hH').value; syncSet(); if (MF && S.mode === 'fb') { MF.O = [0, S.H, 0]; MF.foot = [0, 0, 0]; FB.dirty = true; } });
 $('hF').addEventListener('input', () => { S.fovL = +$('hF').value; syncSet(); });
@@ -613,5 +638,5 @@ async function init() {
   else { b.hidden = true; landingNote('Ouvre cette page sur un téléphone : Android avec Chrome pour la version complète, iPhone en mode boussole.'); }
 }
 init();
-window.__mer = { S, XR, FB, COMP, get MF() { return MF; }, sunAt, dayInfo, m4mul, m4x };
+window.__mer = { S, XR, FB, COMP, get MF() { return MF; }, sunAt, dayInfo, m4mul, m4x, decl };
 })();

@@ -64,7 +64,6 @@ h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:
 .sign b{display:block;font-size:17px;font-weight:600;line-height:1.2}
 .sign span span{font-size:13px;color:#d9d3c5}
 #ui .primary{background:#f3efe6;color:#14161a;align-self:center;min-width:min(100%,280px)}
-#ui .primary.warn{background:#ffb43d;color:#2a1a00;box-shadow:0 0 0 3px rgba(255,180,61,.35)}
 .sheet{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));padding:14px 16px 16px;max-width:460px;margin:0 auto}
 .sheet h2{font:600 15px Inter,system-ui,sans-serif;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:8px}
@@ -137,11 +136,10 @@ h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:
 
   <section class="sheet glass" id="pSet" hidden aria-label="Réglages">
     <h2>Réglages</h2>
-    <div class="row"><span>Correction de la boussole</span><output id="northO"></output></div>
+    <div class="row"><span>Ajustement fin du nord (facultatif)</span><output id="northO"></output></div>
     <div class="chips">
-      <button class="chip" id="bRotL" aria-label="Corriger le nord de la boussole d’1° vers la gauche">↺ 1°</button>
-      <button class="chip" id="bRotR" aria-label="Corriger le nord de la boussole d’1° vers la droite">↻ 1°</button>
-      <button class="chip" id="bAimN">Je vise le nord</button>
+      <button class="chip" id="bRotL" aria-label="Tourner la méridienne d’1° vers la gauche">↺ 1°</button>
+      <button class="chip" id="bRotR" aria-label="Tourner la méridienne d’1° vers la droite">↻ 1°</button>
     </div>
     <div class="chips xronly">
       <button class="chip" id="bRepose">Reposer la méridienne</button>
@@ -161,6 +159,7 @@ h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:
 </div>
 
 <script src="qrcode.js"></script>
+<script src="wmm.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

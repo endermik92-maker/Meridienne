@@ -33,13 +33,13 @@ Ouvre l'adresse du site sur un ordinateur : la page affiche un grand QR code qui
 
 **Android avec Chrome** : réalité augmentée complète. Le téléphone doit gérer ARCore (application « Services Google Play pour la RA », liste des appareils : https://developers.google.com/ar/devices).
 1. Tenir le téléphone immobile une seconde, puis « Lancer la réalité augmentée » et autoriser la caméra et la position. Chrome coupe parfois la boussole pendant la réalité augmentée : l'app garde alors la mesure prise juste avant le lancement, d'où l'immobilité.
-2. Balayer doucement le sol jusqu'à voir l'anneau blanc. Une flèche blanche partant de l'anneau montre le nord trouvé par la boussole.
-3. Tenir le téléphone à l'endroit voulu pour l'œilleton, puis toucher « Poser la méridienne ».
+2. Balayer doucement le sol jusqu'à voir l'anneau blanc.
+3. Tenir le téléphone à l'endroit voulu pour l'œilleton, dans n'importe quelle direction, puis toucher « Poser la méridienne ».
 4. Regarder le long de la ligne : les murs, y compris ceux de biais, et les reliefs sont détectés au fur et à mesure.
 
 Une fois posée, la méridienne est accrochée à la pièce (ancre ARCore) : sa place, sa forme et son orientation ne bougent plus. Si le téléphone perd ses repères (objectif masqué, geste brusque, pièce trop sombre), la ligne disparaît et le message « Repère perdu » s'affiche ; il suffit de filmer à nouveau la pièce pour qu'elle revienne au même endroit.
 
-Si le bouton devient **orange « Je suis face au nord »**, c'est que le téléphone n'a pas trouvé le nord : ne le touche qu'une fois tourné vers le vrai nord.
+**Le nord est toujours trouvé par l'app, jamais par l'utilisateur.** La direction dans laquelle on tient le téléphone n'a aucune influence : le téléphone ne donne que la place de l'œilleton. Le nord vient de la boussole du téléphone, corrigée de la déclinaison magnétique (modèle mondial WMM2025 : environ +2,1° à Paris en 2026). Les mesures prises pendant que le téléphone tourne vite sont écartées, les autres sont moyennées : pendant les premières secondes, la ligne peut se caler d'un degré ou deux, puis elle ne bouge plus. Si le téléphone ne donne aucun nord, l'app n'affiche rien plutôt qu'une ligne fausse, et le dit.
 
 **iPhone (Safari) et autres navigateurs** : mode boussole. Safari ne donne pas accès à la réalité augmentée du web, donc :
 - le sol est supposé plat, 1,40 m sous le téléphone (réglable dans Réglages) ;
@@ -48,9 +48,8 @@ Si le bouton devient **orange « Je suis face au nord »**, c'est que le télép
 ## Réglages utiles
 
 - **Horloge** : simuler une date et une heure. « Midi solaire » fait tomber la tache sur la ligne, pratique la nuit ou par temps gris.
-- **Réglages → Correction de la boussole** : la méridienne est toujours la ligne nord–sud géographique ; ce réglage corrige seulement l'idée que le téléphone se fait du nord. À l'intérieur, la boussole se trompe souvent de quelques degrés, et elle donne le nord magnétique (de l'ordre de 1 à 2° d'écart en France). Corrige d'un degré à la fois, ou touche « Je vise le nord » en pointant un repère connu, par exemple la vraie ligne de laiton à Saint-Sulpice.
-- **Sans boussole** : l'app ne devine jamais le nord. Elle demande de se tourner vers le nord géographique et de toucher le bouton orange « Je suis face au nord ».
-- Ajouter `?debug` à la fin de l'adresse affiche l'état : source du nord (boussole, mesure avant lancement ou visé), ancre, suivi, carte de profondeur, murs détectés.
+- **Réglages → Ajustement fin du nord (facultatif)** : rien à faire en temps normal. Sert seulement à caler la ligne au degré près sur une vraie méridienne, par exemple la ligne de laiton de Saint-Sulpice, car à l'intérieur une boussole peut être déviée par le métal.
+- Ajouter `?debug` à la fin de l'adresse affiche l'état : source du nord (boussole ou mesure avant lancement), déclinaison, ancre, suivi, carte de profondeur, murs détectés.
 - Ajouter `?mode=boussole` force le mode boussole sur Android.
 
 ## Limites connues
@@ -64,6 +63,7 @@ Si le bouton devient **orange « Je suis face au nord »**, c'est que le télép
 
 - `index.html` : accueil, QR code et interface par-dessus la caméra.
 - `app.js` : position du Soleil, géométrie de la méridienne, détection des surfaces, rendu WebGL.
+- `wmm.js` : déclinaison magnétique (World Magnetic Model 2025 de la NOAA, domaine public, valable jusqu'en 2030).
 - `qrcode.js` : génération du QR code (bibliothèque de Kazuhiko Arase, licence MIT).
 - `fonts/` : polices Inter et Cormorant Garamond (licence SIL Open Font License, fichiers de licence inclus).
 - `Caddyfile.exemple` : configuration d'exemple pour l'option 3.
