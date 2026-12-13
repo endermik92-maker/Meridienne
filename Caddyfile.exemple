@@ -1,0 +1,11 @@
+# Exemple pour héberger la méridienne sur ta propre machine avec Caddy (https://caddyserver.com).
+# Caddy obtient et renouvelle tout seul le certificat https (Let's Encrypt).
+# Prérequis : un nom de domaine qui pointe vers la machine, ports 80 et 443 ouverts.
+# Remplace le nom de domaine et le chemin du dossier, puis lance : caddy run --config Caddyfile.exemple
+
+meridienne.example.fr {
+	root * /srv/meridienne-web
+	file_server
+	encode gzip
+	header Cache-Control "public, max-age=300"
+}

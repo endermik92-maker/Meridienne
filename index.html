@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101216">
+<title>Méridienne AR</title>
+<style>
+/* Polices hébergées avec le site (licence SIL OFL, voir fonts/) : aucune ressource externe */
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Cormorant Garamond";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/cormorant-garamond-latin-700-normal.woff2) format("woff2")}
+:root{color-scheme:light dark;--bg:#f7f6f2;--ink:#1b1f26;--mute:#5a5f67;--line:#dcd8cd;--card:#fff;--brass:#86610f;--brass2:#c99a35;--sun:#d9690a}
+@media (prefers-color-scheme:dark){:root{--bg:#101216;--ink:#ece8df;--mute:#a6a59e;--line:#2c3037;--card:#171a20;--brass:#e3bf68;--sun:#ffad3b}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit}
+h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:700;line-height:1.05;letter-spacing:-.01em;margin:0;font-size:clamp(42px,7vw,72px)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Accueil */
+#landing{min-height:100%;display:grid;gap:32px 72px;align-content:center;justify-content:center;grid-template-columns:minmax(0,520px);padding:max(24px,env(safe-area-inset-top)) max(5vw,20px) max(24px,env(safe-area-inset-bottom))}
+@media(min-width:900px){#landing{grid-template-columns:minmax(0,520px) minmax(0,360px);align-items:center}}
+.sub{font-size:19px;color:var(--mute);margin:.6em 0 0;max-width:34ch}
+.start{margin-top:28px}
+.primary{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;border:0;border-radius:28px;background:var(--ink);color:var(--bg);font-weight:600;font-size:17px;cursor:pointer}
+.primary:disabled{opacity:.5;cursor:default}
+.primary:focus-visible,.ib:focus-visible,.chip:focus-visible{outline:3px solid var(--brass2);outline-offset:3px}
+.note{font-size:14px;color:var(--mute);margin:12px 0 0;max-width:44ch}
+.qr{justify-self:center;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px 22px 18px;width:min(100%,360px)}
+.qrimg svg{display:block;width:100%;height:auto;border-radius:8px}
+.qrtxt{font-weight:600;margin:14px 0 2px}
+.url{font-size:13px;color:var(--mute);margin:0;overflow-wrap:anywhere}
+
+/* Scène AR (mode boussole) */
+#stage{position:fixed;inset:0;background:#000;overflow:hidden}
+#cam,#gl{position:absolute;inset:0;width:100%;height:100%}
+#cam{object-fit:cover}
+#gl{touch-action:none}
+
+/* Interface par-dessus la caméra */
+#ui{position:fixed;inset:0;pointer-events:none;color:#f3efe6;font-size:14px}
+#ui button,#ui input,#ui .sheet{pointer-events:auto}
+.glass{background:rgba(14,16,20,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);border-radius:16px}
+.top{position:absolute;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.pill{display:flex;align-items:center;gap:8px;padding:8px 13px;font-weight:600;white-space:nowrap}
+.badge{padding:0 8px;border-radius:9px;background:#ffb43d;color:#2a1a00;font-size:12px;line-height:20px}
+.tools{display:flex;gap:8px}
+.ib{width:44px;height:44px;display:grid;place-items:center;padding:0;cursor:pointer;color:#f3efe6}
+.ib svg{width:20px;height:20px}
+.ib[aria-pressed=true]{background:#f3efe6;color:#14161a}
+.msg{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 58px);transform:translateX(-50%);margin:0;padding:9px 14px;max-width:min(92vw,420px);text-align:center;line-height:1.4}
+.cross{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.cross::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff}
+.guide{position:absolute;left:50%;top:50%;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;transform:translate(-50%,-50%);line-height:1.3;white-space:nowrap}
+.guide svg{flex:none;width:30px;height:30px}
+.bottom{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:stretch;gap:10px}
+.sign{display:flex;gap:12px;align-items:center;padding:8px 16px 8px 10px;align-self:flex-start}
+.sign .g{flex:none;width:40px;height:40px;color:#ffc861;display:grid;place-items:center}
+.sign b{display:block;font-size:17px;font-weight:600;line-height:1.2}
+.sign span span{font-size:13px;color:#d9d3c5}
+#ui .primary{background:#f3efe6;color:#14161a;align-self:center;min-width:min(100%,280px)}
+.sheet{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));padding:14px 16px 16px;max-width:460px;margin:0 auto}
+.sheet h2{font:600 15px Inter,system-ui,sans-serif;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:8px}
+.row output{color:#d9d3c5;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#f3efe6;cursor:pointer;font-size:14px}
+.chip[aria-pressed=true]{background:#f3efe6;color:#14161a}
+#ui input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:40px;background:transparent;margin:0}
+#ui input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
+#ui input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;border-radius:50%;background:#f3efe6;border:2px solid #c99a35}
+#ui input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
+#ui input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#f3efe6;border:2px solid #c99a35}
+.fbonly,.xronly{display:none}
+#ui.fb .fbonly,#ui.xr .xronly{display:block}
+#ui.fb .chips.fbonly,#ui.xr .chips.xronly{display:flex}
+</style>
+</head>
+<body>
+
+<main id="landing">
+  <section>
+    <h1>Méridienne AR</h1>
+    <p class="sub">Le Soleil traverse ton téléphone et dessine la méridienne de Saint-Sulpice dans la pièce où tu te trouves.</p>
+    <div class="start">
+      <button id="btnStart" class="primary" disabled>Préparation…</button>
+      <p id="modeNote" class="note"></p>
+    </div>
+  </section>
+  <aside class="qr" id="qrBox">
+    <div id="qr" class="qrimg" role="img" aria-label="QR code de cette page"></div>
+    <p class="qrtxt">Scanne pour lancer sur ton téléphone</p>
+    <p id="qrUrl" class="url"></p>
+  </aside>
+</main>
+
+<div id="stage" hidden>
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="gl"></canvas>
+</div>
+
+<div id="ui" hidden>
+  <div class="top">
+    <div class="pill glass"><span id="tTime"></span><span id="tNoon" class="badge" hidden>midi solaire</span></div>
+    <div class="tools">
+      <button class="ib glass" id="bSim" aria-label="Simuler la date et l’heure" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+      <button class="ib glass" id="bSet" aria-label="Réglages" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      <button class="ib glass" id="bQuit" aria-label="Quitter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </div>
+  <p class="msg glass" id="msg" hidden></p>
+  <div class="cross" id="cross" hidden></div>
+  <div class="guide glass" id="guide" hidden><svg viewBox="0 0 30 30" id="garr" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#ffb43d"/><path d="M8 15h12M15 9l6 6-6 6" stroke="#2a1a00" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Méridienne</b><br><span id="gtx"></span></span></div>
+  <div class="bottom" id="bottom">
+    <button class="primary" id="bAct" hidden></button>
+    <div class="sign glass"><span class="g" id="sG"></span><span><b id="sN"></b><span id="sD"></span></span></div>
+  </div>
+
+  <section class="sheet glass" id="pSim" hidden aria-label="Simuler la date et l’heure">
+    <h2>Simuler la date et l’heure</h2>
+    <div class="row"><label for="simDay">Date</label><output id="simDayO"></output></div>
+    <input type="range" id="simDay" min="0" max="364" step="1">
+    <div class="row"><label for="simMin">Heure</label><output id="simMinO"></output></div>
+    <input type="range" id="simMin" min="0" max="1439" step="1">
+    <div class="chips">
+      <button class="chip" id="bNoon">Midi solaire</button>
+      <button class="chip" id="bReal" aria-pressed="true">Temps réel</button>
+      <button class="chip" id="bClose1">Fermer</button>
+    </div>
+  </section>
+
+  <section class="sheet glass" id="pSet" hidden aria-label="Réglages">
+    <h2>Réglages</h2>
+    <div class="row"><span>Correction de la boussole</span><output id="northO"></output></div>
+    <div class="chips">
+      <button class="chip" id="bRotL" aria-label="Corriger le nord de la boussole d’1° vers la gauche">↺ 1°</button>
+      <button class="chip" id="bRotR" aria-label="Corriger le nord de la boussole d’1° vers la droite">↻ 1°</button>
+      <button class="chip" id="bAimN">Je vise le nord</button>
+    </div>
+    <div class="chips xronly">
+      <button class="chip" id="bRepose">Reposer la méridienne</button>
+    </div>
+    <div class="fbonly">
+      <div class="row"><label for="hH">Hauteur du téléphone</label><output id="hHO"></output></div>
+      <input type="range" id="hH" min="0.5" max="2.2" step="0.05" value="1.4">
+      <div class="row"><label for="hF">Champ de la caméra</label><output id="hFO"></output></div>
+      <input type="range" id="hF" min="45" max="85" step="1" value="66">
+    </div>
+    <div class="chips fbonly">
+      <button class="chip" id="bWall">Ajouter un mur</button>
+      <button class="chip" id="bWallClr">Effacer les murs</button>
+    </div>
+    <div class="chips"><button class="chip" id="bClose2">Fermer</button></div>
+  </section>
+</div>
+
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

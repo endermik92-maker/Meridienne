@@ -1,0 +1,64 @@
+# Méridienne AR, version web
+
+Un site sans installation : on scanne un QR code, le téléphone filme la pièce et la méridienne de Saint-Sulpice apparaît, avec les signes du zodiaque et la tache de soleil. Le téléphone joue le rôle de l'œilleton.
+
+## Mettre le site en ligne
+
+Le site est autonome : il ne charge rien d'extérieur (polices et générateur de QR code sont inclus), n'a pas de serveur à faire tourner et n'envoie aucune donnée. Il suffit de copier le dossier entier (`index.html`, `app.js`, `qrcode.js` et le dossier `fonts`) chez n'importe quel hébergeur, et de le changer d'hébergeur quand tu veux.
+
+Une seule exigence : une adresse en `https://` avec un vrai certificat. Sans elle, le téléphone bloque la caméra, la boussole et le GPS. Une adresse locale du type `http://192.168…` ou un certificat « auto-signé » ne suffisent pas.
+
+**Option 1, ton propre nom de domaine chez un hébergeur web classique**
+1. Avec un hébergement mutualisé (la plupart incluent le https gratuit), envoie le dossier par FTP ou SFTP dans le répertoire web, par exemple dans `www/meridienne/`.
+2. Active le certificat https dans l'espace client de l'hébergeur si ce n'est pas automatique.
+3. L'adresse devient `https://ton-domaine.fr/meridienne/`.
+
+**Option 2, GitHub Pages (gratuit)**
+1. Crée un dépôt public sur github.com, puis « Add file » → « Upload files » et dépose tout le contenu du dossier.
+2. Dans « Settings » → « Pages », choisis la branche `main` et le dossier `/ (root)`, puis « Save ».
+3. L'adresse est `https://<ton-compte>.github.io/<nom-du-dépôt>/`.
+
+**Option 3, ta propre machine (serveur, Raspberry Pi, ordinateur toujours allumé)**
+1. Installe Caddy (https://caddyserver.com) : il obtient et renouvelle seul le certificat https.
+2. Il faut un nom de domaine qui pointe vers la machine et les ports 80 et 443 ouverts. Avec une connexion à la maison, un nom gratuit de DNS dynamique convient.
+3. Adapte `Caddyfile.exemple` (nom de domaine, chemin du dossier) puis lance `caddy run --config Caddyfile.exemple`.
+
+Netlify ou Cloudflare Pages fonctionnent aussi, mais ne sont pas nécessaires.
+
+## Le QR code
+
+Ouvre l'adresse du site sur un ordinateur : la page affiche un grand QR code qui renvoie vers elle-même. Il suffit de le projeter ou de l'imprimer.
+
+## Sur le téléphone
+
+**Android avec Chrome** : réalité augmentée complète. Le téléphone doit gérer ARCore (application « Services Google Play pour la RA », liste des appareils : https://developers.google.com/ar/devices).
+1. « Lancer la réalité augmentée », puis autoriser la caméra et la position.
+2. Balayer doucement le sol jusqu'à voir l'anneau blanc.
+3. Tenir le téléphone à l'endroit voulu pour l'œilleton, puis toucher « Poser la méridienne ».
+4. Regarder le long de la ligne : les murs, y compris ceux de biais, et les reliefs sont détectés au fur et à mesure.
+
+**iPhone (Safari) et autres navigateurs** : mode boussole. Safari ne donne pas accès à la réalité augmentée du web, donc :
+- le sol est supposé plat, 1,40 m sous le téléphone (réglable dans Réglages) ;
+- les murs se placent à la main : Réglages → « Ajouter un mur », puis viser deux points du pied du mur.
+
+## Réglages utiles
+
+- **Horloge** : simuler une date et une heure. « Midi solaire » fait tomber la tache sur la ligne, pratique la nuit ou par temps gris.
+- **Réglages → Correction de la boussole** : la méridienne est toujours la ligne nord–sud géographique ; ce réglage corrige seulement l'idée que le téléphone se fait du nord. À l'intérieur, la boussole se trompe souvent de quelques degrés, et elle donne le nord magnétique (de l'ordre de 1 à 2° d'écart en France). Corrige d'un degré à la fois, ou touche « Je vise le nord » en pointant un repère connu, par exemple la vraie ligne de laiton à Saint-Sulpice.
+- **Sans boussole** : l'app ne devine jamais le nord. Elle demande de se tourner vers le nord géographique et de toucher « C'est le nord ».
+- Ajouter `?debug` à la fin de l'adresse affiche l'état : carte de profondeur, murs détectés, boussole.
+- Ajouter `?mode=boussole` force le mode boussole sur Android.
+
+## Limites connues
+
+- Pas de détection automatique des murs sur iPhone.
+- La ligne est dessinée par-dessus les objets réels : un meuble placé devant ne la masque pas.
+- Cette version a été vérifiée avec un WebXR simulé (sol, mur à 30°, carte de profondeur, boussole). Elle doit encore être essayée sur de vrais téléphones.
+
+## Fichiers
+
+- `index.html` : accueil, QR code et interface par-dessus la caméra.
+- `app.js` : position du Soleil, géométrie de la méridienne, détection des surfaces, rendu WebGL.
+- `qrcode.js` : génération du QR code (bibliothèque de Kazuhiko Arase, licence MIT).
+- `fonts/` : polices Inter et Cormorant Garamond (licence SIL Open Font License, fichiers de licence inclus).
+- `Caddyfile.exemple` : configuration d'exemple pour l'option 3.
