@@ -32,10 +32,14 @@ Ouvre l'adresse du site sur un ordinateur : la page affiche un grand QR code qui
 ## Sur le téléphone
 
 **Android avec Chrome** : réalité augmentée complète. Le téléphone doit gérer ARCore (application « Services Google Play pour la RA », liste des appareils : https://developers.google.com/ar/devices).
-1. « Lancer la réalité augmentée », puis autoriser la caméra et la position.
-2. Balayer doucement le sol jusqu'à voir l'anneau blanc.
+1. Tenir le téléphone immobile une seconde, puis « Lancer la réalité augmentée » et autoriser la caméra et la position. Chrome coupe parfois la boussole pendant la réalité augmentée : l'app garde alors la mesure prise juste avant le lancement, d'où l'immobilité.
+2. Balayer doucement le sol jusqu'à voir l'anneau blanc. Une flèche blanche partant de l'anneau montre le nord trouvé par la boussole.
 3. Tenir le téléphone à l'endroit voulu pour l'œilleton, puis toucher « Poser la méridienne ».
 4. Regarder le long de la ligne : les murs, y compris ceux de biais, et les reliefs sont détectés au fur et à mesure.
+
+Une fois posée, la méridienne est accrochée à la pièce (ancre ARCore) : sa place, sa forme et son orientation ne bougent plus. Si le téléphone perd ses repères (objectif masqué, geste brusque, pièce trop sombre), la ligne disparaît et le message « Repère perdu » s'affiche ; il suffit de filmer à nouveau la pièce pour qu'elle revienne au même endroit.
+
+Si le bouton devient **orange « Je suis face au nord »**, c'est que le téléphone n'a pas trouvé le nord : ne le touche qu'une fois tourné vers le vrai nord.
 
 **iPhone (Safari) et autres navigateurs** : mode boussole. Safari ne donne pas accès à la réalité augmentée du web, donc :
 - le sol est supposé plat, 1,40 m sous le téléphone (réglable dans Réglages) ;
@@ -45,15 +49,16 @@ Ouvre l'adresse du site sur un ordinateur : la page affiche un grand QR code qui
 
 - **Horloge** : simuler une date et une heure. « Midi solaire » fait tomber la tache sur la ligne, pratique la nuit ou par temps gris.
 - **Réglages → Correction de la boussole** : la méridienne est toujours la ligne nord–sud géographique ; ce réglage corrige seulement l'idée que le téléphone se fait du nord. À l'intérieur, la boussole se trompe souvent de quelques degrés, et elle donne le nord magnétique (de l'ordre de 1 à 2° d'écart en France). Corrige d'un degré à la fois, ou touche « Je vise le nord » en pointant un repère connu, par exemple la vraie ligne de laiton à Saint-Sulpice.
-- **Sans boussole** : l'app ne devine jamais le nord. Elle demande de se tourner vers le nord géographique et de toucher « C'est le nord ».
-- Ajouter `?debug` à la fin de l'adresse affiche l'état : carte de profondeur, murs détectés, boussole.
+- **Sans boussole** : l'app ne devine jamais le nord. Elle demande de se tourner vers le nord géographique et de toucher le bouton orange « Je suis face au nord ».
+- Ajouter `?debug` à la fin de l'adresse affiche l'état : source du nord (boussole, mesure avant lancement ou visé), ancre, suivi, carte de profondeur, murs détectés.
 - Ajouter `?mode=boussole` force le mode boussole sur Android.
 
 ## Limites connues
 
 - Pas de détection automatique des murs sur iPhone.
 - La ligne est dessinée par-dessus les objets réels : un meuble placé devant ne la masque pas.
-- Cette version a été vérifiée avec un WebXR simulé (sol, mur à 30°, carte de profondeur, boussole). Elle doit encore être essayée sur de vrais téléphones.
+- Si ARCore ne retrouve pas la pièce après une perte de repères (on s'est trop éloigné, la lumière a changé), la ligne reste cachée : Réglages → « Reposer ».
+- Cette version a été vérifiée avec un WebXR simulé (sol, mur à 30°, carte de profondeur, boussole, ancres, perte de suivi, recalage du repère). Elle doit encore être essayée sur de vrais téléphones.
 
 ## Fichiers
 
