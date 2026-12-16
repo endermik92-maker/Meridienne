@@ -47,11 +47,17 @@ La tache de soleil et les repères tiennent compte de la réfraction de l'atmosp
 - le sol est supposé plat, 1,40 m sous le téléphone (réglable dans Réglages) ;
 - les murs se placent à la main : Réglages → « Ajouter un mur », puis viser deux points du pied du mur.
 
+## Si le message « Chrome coupe la boussole » apparaît
+
+Chrome met les capteurs du téléphone en pause dès que la page n'est plus au premier plan, ce qui semble être le cas pendant la réalité augmentée. L'app reprend alors le nord mesuré juste avant le lancement, à condition que le téléphone soit resté immobile entre la dernière mesure et l'apparition de l'image. Sinon, elle affiche ce message avec la raison (téléphone en mouvement, téléphone tourné de tant de degrés, délai) et un bouton **Relancer** : un seul toucher quitte la réalité augmentée, reprend la boussole et relance. Il suffit de garder le téléphone immobile jusqu'à ce que l'image réapparaisse.
+
+Sur l'accueil, la ligne « Boussole : prête ✓ » confirme que le navigateur transmet bien la boussole. Si elle indique « aucune donnée », il faut autoriser les capteurs de mouvement du site dans Chrome : ⋮ → Paramètres → Paramètres des sites → Capteurs de mouvement.
+
 ## Réglages utiles
 
 - **Horloge** : simuler une date et une heure. « Midi solaire » fait tomber la tache sur la ligne, pratique la nuit ou par temps gris.
 - **Réglages → Ajustement fin du nord (facultatif)** : rien à faire en temps normal. Sert seulement à caler la ligne au degré près sur une vraie méridienne, par exemple la ligne de laiton de Saint-Sulpice, car à l'intérieur une boussole peut être déviée par le métal.
-- Ajouter `?debug` à la fin de l'adresse affiche l'état : source du nord (boussole ou mesure avant lancement), déclinaison, ancre, suivi, carte de profondeur, murs détectés.
+- Ajouter `?debug` à la fin de l'adresse affiche l'état : source du nord (boussole ou mesure avant lancement), nombre de mesures de boussole reçues sur l'accueil et pendant la réalité augmentée, résultat de la reprise du nord au lancement, déclinaison, ancre, suivi, carte de profondeur, murs détectés.
 - Ajouter `?mode=boussole` force le mode boussole sur Android.
 
 ## Limites connues

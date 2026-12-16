@@ -80,7 +80,7 @@ SCENARIOS = {
     "tromso": sc("Tromsø (69,6° N)", lat=69.65, lon=18.96, geo=(69.65, 18.96)),
     "pas_de_position": sc("Position refusée", geo=None),
     "boussole_coupee_calme": sc("Boussole coupée en RA, téléphone immobile au lancement", compass=dict(stopInXR=True), traj=traj_calme(),
-        steps=[(1500, "click", "btnStart"), (7700, "markpose", None), (7700, "click", "bAct"), (10200, "eval", "pose+2,5 s"), (17200, "eval", "pose+9,5 s"), (22700, "noon", None), (25200, "eval", "midi")]),
+        steps=[(1500, "click", "btnStart"), (7600, "js", "() => console.log('DIAG ' + JSON.stringify({ ph: __mer.S.phase, d: __mer.COMP.diag, src: __mer.COMP.src, n: __mer.COMP.n }))"), (7700, "markpose", None), (7700, "click", "bAct"), (10200, "eval", "pose+2,5 s"), (17200, "eval", "pose+9,5 s"), (22700, "noon", None), (25200, "eval", "midi")]),
     "table_pose": sc("Pose au-dessus d'une table (le réticule est sur la table)", boxes=[dict(name="table", c=[0, 0, .5], hx=.4, hz=.4, h=.75), MUR], traj=traj_table()),
     "sans_overlay_select": sc("Pas de dom-overlay : on pose en touchant l'écran", features=dict(domOverlay=False),
         steps=[(1500, "click", "btnStart"), (6500, "markpose", None), (6500, "js", "() => window.__simSelect()"), (9000, "eval", "pose+2,5 s")]),
@@ -106,6 +106,15 @@ SCENARIOS = {
     "visuel2": sc("Captures : obélisque en biais et estrade", boxes=[dict(name="obélisque", c=[0, 0, 2.95], hx=.45, hz=.35, h=3.5, yaw=20), dict(name="estrade", c=[0, 0, 1.2 + .4], hx=1.5, hz=.4, h=.16)],
         traj=traj_base()[:7] + [dict(t=13000, p=[.9, 1.55, -.4], yaw=-18, pitch=-26), dict(t=40000, p=[.9, 1.55, -.4], yaw=-18, pitch=-26)],
         steps=[(1500, "click", "btnStart"), (6500, "markpose", None), (6500, "click", "bAct"), (12000, "noon", None), (19000, "shot", "obelisque"), (19000, "eval", "fin")]),
+    "chrome_coupe_bouge": sc("Chrome coupe la boussole (invite de 2,5 s, on bouge), puis « Relancer »", compass=dict(stopInXR=True), tracking=dict(promptDelay=2500),
+        traj=[dict(t=0, p=[0, 1.4, 0], yaw=30, pitch=-45), dict(t=1500, p=[0, 1.4, 0], yaw=30, pitch=-45), dict(t=3500, p=[0, 1.4, 0], yaw=-10, pitch=-60), dict(t=6000, p=[.1, 1.4, .1], yaw=35, pitch=-55),
+              dict(t=8500, p=[0, 1.4, 0], yaw=10, pitch=-50), dict(t=15500, p=[0, 1.4, 0], yaw=10, pitch=-50), dict(t=17500, p=[.1, 1.35, .1], yaw=-20, pitch=-62), dict(t=19000, p=[0, 1.4, 0], yaw=5, pitch=-50),
+              dict(t=21000, p=[0, 1.4, 0], yaw=5, pitch=-50), dict(t=24000, p=[.5, 1.5, -.5], yaw=-15, pitch=-32), dict(t=40000, p=[.5, 1.5, -.5], yaw=-15, pitch=-32)],
+        steps=[(1000, "shot", "accueil"), (1500, "click", "btnStart"), (9500, "eval", "avant Relancer"), (9500, "shot", "message"), (10000, "click", "bAct"), (10400, "shot", "mesure"), (14500, "eval", "après relance"), (20500, "markpose", None), (20500, "click", "bAct"), (26000, "eval", "posée")]),
+    "chrome_coupe_calme": sc("Chrome coupe la boussole (invite de 2,5 s), téléphone immobile", compass=dict(stopInXR=True), tracking=dict(promptDelay=2500),
+        traj=[dict(t=0, p=[0, 1.4, 0], yaw=30, pitch=-45), dict(t=5200, p=[0, 1.4, 0], yaw=30, pitch=-45), dict(t=7000, p=[.1, 1.35, .1], yaw=-20, pitch=-62), dict(t=8500, p=[0, 1.4, 0], yaw=10, pitch=-50),
+              dict(t=10000, p=[0, 1.4, 0], yaw=10, pitch=-50), dict(t=13000, p=[.5, 1.5, -.5], yaw=-15, pitch=-32), dict(t=40000, p=[.5, 1.5, -.5], yaw=-15, pitch=-32)],
+        steps=[(1500, "click", "btnStart"), (9400, "js", "() => console.log('DIAG ' + JSON.stringify({ ph: __mer.S.phase, d: __mer.COMP.diag, src: __mer.COMP.src, ev: __mer.COMP.ev, pre: __mer.COMP.pre && __mer.COMP.pre.stable }))"), (9500, "markpose", None), (9500, "click", "bAct"), (15000, "eval", "posée")]),
     "iphone": sc("iPhone, mode boussole", ios=dict(), compass=dict(mode="none"), steps=[(1500, "click", "btnStart"), (5000, "eval", "3,5 s"), (12000, "eval", "10,5 s"), (12500, "noon", None), (13000, "shot", "midi")]),
     "iphone_cap_tardif": sc("iPhone, le cap arrive après 6 s", ios=dict(noHeading="later"), compass=dict(mode="none"), steps=[(1500, "click", "btnStart"), (4500, "eval", "3 s"), (9000, "eval", "7,5 s")]),
 }
@@ -122,7 +131,7 @@ async def run_one(b, key, sc_, verbose=True, date="2026-12-21T10:00:00+00:00"):
     await ctx.add_init_script("window.__SIM = " + json.dumps(cfg) + ";\n" + WORLD)
     pg = await ctx.new_page()
     pg.on("pageerror", lambda e: res["errs"].append(f"pageerror {e}"))
-    pg.on("console", lambda m: res["errs"].append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") and "InvalidStateError" not in m.text else None)
+    pg.on("console", lambda m: (res["errs"].append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") and "InvalidStateError" not in m.text else None) or (print("   ", m.text) if m.text.startswith("DIAG") else None))
     await pg.goto(URL, wait_until="domcontentloaded")
     await pg.evaluate(f"() => {{ const c = document.getElementById('gl'); c.width = {vw}; c.height = {vh}; }}")
     tnow = 0

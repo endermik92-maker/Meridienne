@@ -214,6 +214,7 @@
   }
   Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: async m => m === 'immersive-ar' && CFG.xr !== false,
     requestSession: async (mode, init) => {
+      if (TRK.promptDelay && !window.__prompted) { window.__prompted = true; window.__inPrompt = true; await new Promise(r => setTimeout(r, TRK.promptDelay)); window.__inPrompt = false; } /* invite d'autorisation : la page n'est plus au premier plan */
       if ((init.requiredFeatures || []).includes('depth-sensing') && !F.depth) throw new Error('depth');
       const known = F.depthFormats || ['luminance-alpha', 'float32', 'unsigned-short'], prefs = (init.depthSensing && init.depthSensing.dataFormatPreference) || [];
       for (const f of prefs) if (!known.includes(f)) { stats.typeErrors = (stats.typeErrors || 0) + 1; throw new TypeError("The provided value '" + f + "' is not a valid enum value of type XRDepthDataFormat."); }
@@ -242,7 +243,7 @@
   }
   window.__compassMatrix = compassMatrix;
   function emit() {
-    if (CP.mode === 'none' || (CP.stopInXR && session) || CFG.noSensors || typeof DeviceOrientationEvent === 'undefined') return;
+    if (CP.mode === 'none' || (CP.stopInXR && (session || window.__inPrompt)) || CFG.noSensors || typeof DeviceOrientationEvent === 'undefined') return;
     const t = now(), R = compassMatrix(t);
     if (CP.mode === 'event' || CP.mode === 'both') {
       const beta = Math.asin(Math.max(-1, Math.min(1, R[7]))), gamma = Math.atan2(-R[6], R[8]), alpha = Math.atan2(-R[1], R[4]);
