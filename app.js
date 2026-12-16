@@ -127,7 +127,7 @@ function lineFrame(prof, z, h) {
 }
 
 /* ---------- Maillage : la ligne, les graduations, les glyphes, la tache ---------- */
-const C = { band: [.96, .94, .88, .22], dark: [.2, .14, .04, .95], brass: [.86, .7, .32, 1], hi: [1, .95, .78, .9], glyph: [.87, .71, .34, 1], on: [1, .9, .62, 1], glow: [1, .62, .2, .32], today: [1, .7, .25, 1], white: [1, 1, 1, .9], whiteA: [1, 1, 1, .5], wall: [.85, .9, 1, .09] };
+const C = { halo: [.95, .78, .45, .13], shadow: [.07, .05, .03, .42], brass: [.87, .7, .38, 1], hi: [1, .95, .8, .65], glyph: [.88, .73, .44, .9], on: [1, .84, .52, 1], glow: [1, .6, .25, .26], today: [1, .55, .22, 1], white: [1, 1, 1, .9], whiteA: [1, 1, 1, .4], wall: [.85, .9, 1, .09] };
 const pushV = (a, p, c) => a.push(p[0], p[1], p[2], c[0], c[1], c[2], c[3]);
 const tri = (a, p, q, r, c) => { pushV(a, p, c); pushV(a, q, c); pushV(a, r, c); };
 const quad = (a, p, q, r, s, c) => { tri(a, p, q, r, c); tri(a, p, r, s, c); };
@@ -144,23 +144,25 @@ function buildStatic(prof) {
   const N = [], A = [];
   if (!MF || prof.length < 2) return { N: new Float32Array(0), A: new Float32Array(0) };
   const d = dayInfo(nowMs()), lift = (p, n) => add(p, mul(n, .002));
-  for (const [hw, col] of [[.12, C.band], [.017, C.dark], [.011, C.brass], [.003, C.hi]])
+  /* une fine ligne de laiton, comme à Saint-Sulpice : léger halo, ombre douce pour la lire sur un sol clair, reflet au centre */
+  for (const [hw, col, arr] of [[.028, C.halo, A], [.0115, C.shadow, N], [.0075, C.brass, N], [.0018, C.hi, N]])
     for (let i = 0; i < prof.length - 1; i++) { const a = prof[i], b = prof[i + 1]; if (a.brk) continue;
       const fa = a.p[1] - MF.yF < .02, fb = b.p[1] - MF.yF < .02, sn = fa && fb ? UP : dot(a.nrm, b.nrm) > .8 ? norm(add(a.nrm, b.nrm)) : (a.p[1] > b.p[1] ? a.nrm : b.nrm); /* au coin, la normale de la surface où passe le segment */
       let w = cross(norm(sub(b.p, a.p)), sn); w = len(w) < .3 ? MF.e : norm(w); if (dot(w, MF.e) < 0) w = mul(w, -1); /* largeur couchée sur la surface */
-      ribbon(N, lift(a.p, a.nrm), lift(b.p, b.nrm), w, hw, col); }
-  BOUNDS.forEach((dec, i) => { const z = zOf(dec), h = hitAt(prof, z); if (!h) return; const f = lineFrame(prof, z, h), hw = i % 3 === 0 ? .19 : .15, P = lift(h.p, h.nrm);
-    bar(N, P, mul(f.r, hw), mul(f.l, .006), C.dark); bar(N, P, mul(f.r, hw * .97), mul(f.l, .0033), C.brass); });
+      ribbon(arr, lift(a.p, a.nrm), lift(b.p, b.nrm), w, hw, col); }
+  /* repères des solstices, équinoxes et entrées dans les signes : de simples traits fins */
+  BOUNDS.forEach((dec, i) => { const z = zOf(dec), h = hitAt(prof, z); if (!h) return; const f = lineFrame(prof, z, h), hw = i === 0 || i === 6 ? .085 : i === 3 ? .07 : .05, P = lift(h.p, h.nrm);
+    bar(N, P, mul(f.r, hw + .002), mul(f.l, .004), C.shadow); bar(N, P, mul(f.r, hw), mul(f.l, .0022), C.brass); });
   for (let j = 0; j < 6; j++) {
     const zA = zOf(BOUNDS[j]), zB = zOf(BOUNDS[j + 1]), zm = (zA + zB) / 2, h = hitAt(prof, zm); if (!h) continue;
-    const hA = hitAt(prof, zA), hB = hitAt(prof, zB), size = clamp((hA && hB ? len(sub(hA.p, hB.p)) : .2) * .8, .05, .19), f = lineFrame(prof, zm, h), off = .16 + size / 2;
+    const hA = hitAt(prof, zA), hB = hitAt(prof, zB), size = clamp((hA && hB ? len(sub(hA.p, hB.p)) : .2) * .66, .05, .15), f = lineFrame(prof, zm, h), off = .1 + size / 2;
     PAIRS[j].forEach((k, side) => { const c = add(lift(h.p, h.nrm), mul(f.r, side ? -off : off)), on = k === d.k, map = q => add(c, add(mul(f.r, q[0] * size), mul(f.l, q[1] * size)));
-      for (const st of GLYPHS[k]) { if (on) stroke2D(A, st, .26, map, C.glow); stroke2D(N, st, .15, map, C.dark); }
-      for (const st of GLYPHS[k]) stroke2D(N, st, .085, map, on ? C.on : C.glyph); });
+      for (const st of GLYPHS[k]) { if (on) stroke2D(A, st, .22, map, C.glow); stroke2D(N, st, .11, map, C.shadow); } /* signes gravés : trait fin, le signe du moment s'éclaire */
+      for (const st of GLYPHS[k]) stroke2D(N, st, .062, map, on ? C.on : C.glyph); });
   }
   const ht = hitAt(prof, d.z);
-  if (ht) { const f = lineFrame(prof, d.z, ht), P = add(ht.p, mul(ht.nrm, .003)); bar(N, P, mul(f.r, .13), mul(f.l, .004), C.today); ring(N, P, ht.nrm, .045, .052, C.today); }
-  ring(N, add(MF.foot, [0, .002, 0]), UP, .035, .045, C.whiteA);
+  if (ht) { const f = lineFrame(prof, d.z, ht), P = add(ht.p, mul(ht.nrm, .003)); bar(N, P, mul(f.r, .04), mul(f.l, .0025), C.today); ring(N, P, ht.nrm, .018, .024, C.today); } /* le jour : petit cercle orange */
+  ring(N, add(MF.foot, [0, .002, 0]), UP, .022, .027, C.whiteA);
   return { N: new Float32Array(N), A: new Float32Array(A) };
 }
 function buildDynamic(cam, spot, sunW, extra) {
@@ -168,15 +170,15 @@ function buildDynamic(cam, spot, sunW, extra) {
   if (MF) {
     const O = MF.O, toC = norm(sub(cam, O));
     /* l'œilleton : là où était l'objectif du téléphone quand on a posé la méridienne (plaque dorée percée, fil à plomb jusqu'au sol) */
-    if (len(sub(cam, O)) > .15) { disc(A, O, toC, .07, [1, .82, .3, .55], [1, .6, .15, 0]); ring(N, O, toC, .014, .032, [.96, .76, .26, 1]); ring(N, O, toC, .03, .034, [.45, .3, .08, 1]);
-      disc(N, O, toC, .014, [1, .99, .9, 1], [1, .92, .6, 1], 16); dashed(N, O, MF.foot, cam, .004, C.whiteA); }
+    if (len(sub(cam, O)) > .15) { disc(A, O, toC, .055, [1, .8, .35, .4], [1, .6, .15, 0]); ring(N, O, toC, .026, .03, [.07, .05, .03, .5]); ring(N, O, toC, .012, .027, C.brass);
+      disc(N, O, toC, .012, [1, .99, .92, 1], [1, .9, .65, 1], 16); dashed(N, O, MF.foot, cam, .003, C.whiteA); }
     /* le Soleil : un disque orange dans sa vraie direction, vu depuis l'œilleton */
     if (sunW && sunW[1] > -.01) { const S = add(O, mul(sunW, 1.3)), toS = norm(sub(cam, S));
-      disc(SA, S, toS, .24, [1, .6, .15, .6], [1, .45, .05, 0]); disc(SN, S, toS, .07, [1, .86, .45, 1], [1, .5, .08, 1]);
-      beam(SA, S, O, cam, .012, [1, .7, .3, .35], [1, .85, .55, .5]); }
+      disc(SA, S, toS, .2, [1, .55, .18, .5], [1, .45, .08, 0]); disc(SN, S, toS, .055, [1, .82, .5, 1], [1, .52, .14, 1], 32);
+      beam(SA, S, O, cam, .008, [1, .66, .3, .3], [1, .85, .6, .45]); }
     /* la tache : la lumière du Soleil passée par l'œilleton, sur le sol ou le mur */
     if (spot && sunW) {
-      beam(A, O, spot.p, cam, .012, [1, .9, .65, .45], [1, .9, .65, .28]);
+      beam(A, O, spot.p, cam, .008, [1, .92, .7, .42], [1, .92, .7, .25]);
       const r = spot.t * Math.tan(.2665 * D2R) + .03, P = add(spot.p, mul(spot.nrm, .005));
       disc(A, P, spot.nrm, r * 3.2, [1, .95, .8, .5], [1, .85, .6, 0]);
       disc(N, P, spot.nrm, r, [1, 1, 1, 1], [1, .96, .86, 1]);
@@ -360,13 +362,15 @@ function xrMakeProbes(keep) { /* keep : petite rotation de la ligne, on garde ce
   let i = 0; for (let z = lo; z <= hi + 1e-9; z += 1.5, i++) zs.push({ z, sp: i % 2 === 0 });
   BOUNDS.forEach(dec => zs.push({ z: zOf(dec), sp: true })); zs.push({ z: d.z, sp: true, today: true });
   zs.sort((a, b) => a.z - b.z);
+  for (let i = zs.length - 1; i > 0; i--) if (zs[i].z - zs[i - 1].z < .02) { zs[i - 1].sp = true; zs[i - 1].today = zs[i - 1].today || zs[i].today; zs.splice(i, 1); } /* deux sondes au même angle (jour d'un solstice) : une seule */
   XR.probes = zs.map(o => { const p = mkProbe(o.z, o.sp); p.today = !!o.today; const q = old && old.get(o.z.toFixed(2)); if (q) { p.tHT = q.tHT; p.nHT = q.nHT; p.hist = q.hist; p.free = q.free; } return p; });
   XR.probes.forEach(p => { if (p.special) xrSource(p); });
   XR.todayZ = d.z; XR.dirty = true;
 }
 function xrTodayProbe() { /* la date simulée a changé : on remplace seulement la sonde du jour */
   const d = dayInfo(nowMs()); if (XR.todayZ === d.z) return;
-  const old = XR.probes.find(p => p.today); if (old) { dropSrc(old); XR.probes.splice(XR.probes.indexOf(old), 1); }
+  const old = XR.probes.find(p => p.today); if (old) { old.today = false; if (!BOUNDS.some(dec => Math.abs(zOf(dec) - old.z) < .02)) { dropSrc(old); XR.probes.splice(XR.probes.indexOf(old), 1); } }
+  const same = XR.probes.find(p => Math.abs(p.z - d.z) < .02); if (same) { same.today = true; XR.todayZ = d.z; XR.dirty = true; return; }
   const p = mkProbe(d.z, true); p.today = true; XR.probes.push(p); XR.probes.sort((a, b) => a.z - b.z); xrSource(p); XR.todayZ = d.z; XR.dirty = true;
 }
 /* Murs vus par le hit-test : plans verticaux bornés à ce qui a été observé (hauteur et largeur), avec une petite marge. */
@@ -388,7 +392,9 @@ function probeT(p) { /* première surface rencontrée : sol, murs vus par le hit
     t = tt; nrm = den < 0 ? pl.n : mul(pl.n, -1); }
   /* ARCore a touché une surface sur ce rayon même : s'il est d'accord avec le sol ou un mur déjà connu, on garde ce dernier
      (moyenné sur beaucoup de points, donc lisse) ; sinon sa mesure l'emporte */
-  if (p.tHT != null && Math.abs(p.tHT - t) > Math.max(.03, .02 * p.tHT)) { t = p.tHT; nrm = p.nHT; }
+  /* le sol, lui, reste le sol : ARCore découpe souvent le même sol en plans à quelques centimètres d'écart, ce qui ferait onduler la ligne */
+  const htFloor = p.tHT != null && p.nHT && p.nHT[1] > .9 && Math.abs(MF.O[1] + p.d[1] * p.tHT - MF.yF) < .06;
+  if (p.tHT != null && !htFloor && Math.abs(p.tHT - t) > Math.max(.03, .02 * p.tHT)) { t = p.tHT; nrm = p.nHT; }
   /* la carte de profondeur est floue près des coins et bruitée (quelques %) : elle ne l'emporte que si l'écart est net */
   if (td != null && td < t - Math.max(.05, .06 * t)) { t = td; nrm = null; }
   return { t, nrm };
@@ -417,7 +423,7 @@ function depthMarch(view, di, probes) {
       if (!ok) prev = null;
       t += Math.max(.02, .012 * t);
     }
-    if (found != null && O[1] + p.d[1] * found - MF.yF > .05) { p.hist.push(found); if (p.hist.length > 7) p.hist.shift(); if (p !== XR.sun) XR.dirty = true; }
+    if (found != null && O[1] + p.d[1] * found - MF.yF > .08) { p.hist.push(found); /* moins de 8 cm au-dessus du sol : c'est le sol, vu avec le bruit de la profondeur */ if (p.hist.length > 7) p.hist.shift(); if (p !== XR.sun) XR.dirty = true; }
     if (front != null) { p.free.push(found != null ? Math.min(front, found) : front); if (p.free.length > 7) p.free.shift(); }
   }
 }
@@ -447,10 +453,11 @@ function xrProfile() {
   const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
   for (const r of runs) { if (r.length < 3) continue;
     const hs = r.map(q => q.p[1]), mh = med(hs), ss = r.map(q => dot(sub(q.p, O), MF.n)), ms = med(ss);
-    if (r.every(q => Math.abs(q.p[1] - mh) < Math.max(.03, .015 * q.t)) && mh < O[1] - .05) r.forEach(q => { q.t = (O[1] - mh) / -q.d[1]; q.p = add(O, mul(q.d, q.t)); q.nrm = UP; });
+    if (r.every(q => Math.abs(q.p[1] - mh) < Math.max(.03, .015 * q.t)) && mh < O[1] - .05 && mh - MF.yF > .06) r.forEach(q => { q.t = (O[1] - mh) / -q.d[1]; q.p = add(O, mul(q.d, q.t)); q.nrm = UP; });
     else if (r.every((q, k) => Math.abs(ss[k] - ms) < .04) && Math.abs(dot(r[0].d, MF.n)) > .05) r.forEach(q => { q.t = ms / dot(q.d, MF.n); q.p = add(O, mul(q.d, q.t)); }); }
   links();
-  for (let i = 0; i < out.length; i++) if (!out[i].nrm) { const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)]; let tg = sub(b.p, a.p); if (len(tg) < 1e-6) tg = MF.n; let nn = norm(cross(norm(tg), MF.e)); if (dot(nn, sub(O, out[i].p)) < 0) nn = mul(nn, -1); out[i].nrm = nn; }
+  for (let i = 0; i < out.length; i++) if (!out[i].nrm) { let ia = i - 1, ib = i + 1; while (ia > 0 && len(sub(out[ia].p, out[i].p)) < .005) ia--; while (ib < out.length - 1 && len(sub(out[ib].p, out[i].p)) < .005) ib++;
+    const a = out[Math.max(0, ia)], b = out[Math.min(out.length - 1, ib)]; let tg = sub(b.p, a.p); if (len(tg) < 1e-6) tg = MF.n; let nn = norm(cross(norm(tg), MF.e)); if (dot(nn, sub(O, out[i].p)) < 0) nn = mul(nn, -1); out[i].nrm = nn; }
   straighten(out);
   const res = [], onF = q => q.p[1] - MF.yF < .02, zOf = q => Math.atan2(dot(sub(q, O), MF.n), -(q[1] - O[1])) * R2D;
   for (let i = 0; i < out.length; i++) { /* coin entre le sol et une paroi : on prolonge la paroi jusqu'au sol */
@@ -479,17 +486,35 @@ function straighten(out) {
       for (let j = a + 1; j < b; j++) { const dd = Math.abs(cr(ab, [pts[j][0] - pts[a][0], pts[j][1] - pts[a][1]])) / L; if (dd > m) { m = dd; k = j; } }
       if (k > 0 && m > Math.max(.012, .006 * run[k].t)) { cuts.push(k); dp(a, k); dp(k, b); } };
     dp(0, run.length - 1); cuts.sort((a, b) => a - b);
-    const segs = []; for (let k = 0; k < cuts.length - 1; k++) { const a = cuts[k], b = cuts[k + 1]; segs.push({ a, b, L: fit(pts.slice(a, b + 1)) }); }
+    /* fusion des morceaux voisins qui tiennent sur une seule droite, à un ou deux points bruités près (pointe isolée, crochet au bord
+       d'une table ou d'une marche, petit décalage de profondeur) : ces points seront ensuite ramenés sur la droite */
+    const tol = j => Math.max(.012, .006 * run[j].t), gap = j => Math.max(.05, .03 * run[j].t);
+    const fitR = (a, b) => { const idx = []; for (let j = a; j <= b; j++) idx.push(j); let L = fit(idx.map(j => pts[j])), out = [];
+      for (let it = 0; it < 3; it++) { const res = j => Math.abs(cr(L.u, [pts[j][0] - L.c[0], pts[j][1] - L.c[1]]));
+        const inl = idx.filter(j => res(j) <= tol(j)); out = idx.filter(j => res(j) > tol(j)); if (inl.length < 3 || !out.length) break; L = fit(inl.map(j => pts[j])); }
+      const res = j => Math.abs(cr(L.u, [pts[j][0] - L.c[0], pts[j][1] - L.c[1]])); out = idx.filter(j => res(j) > tol(j));
+      const ok = idx.length - out.length >= 3 && out.length <= Math.max(1, Math.floor(idx.length / 5)) && out.every(j => { const t = onRay(run[j], L); return t != null && Math.abs(t - run[j].t) < gap(j); });
+      let sc = 0; for (const j of idx) if (!out.includes(j)) sc = Math.max(sc, res(j)); return { L, ok, sc }; };
+    for (;;) { let best = null;
+      for (let c = 1; c < cuts.length - 1; c++) { const r = fitR(cuts[c - 1], cuts[c + 1]); if (r.ok && (!best || r.sc < best.sc)) best = { c, sc: r.sc }; }
+      if (!best) break; cuts.splice(best.c, 1); }
+    const segs = []; for (let k = 0; k < cuts.length - 1; k++) { const a = cuts[k], b = cuts[k + 1]; segs.push({ a, b, L: b - a >= 3 ? fitR(a, b).L : fit(pts.slice(a, b + 1)) }); }
+    segs.forEach(g => { /* morceau presque horizontal tout près du sol : c'est le sol */
+      if (Math.abs(g.L.u[1]) < .12 && Math.abs(g.L.c[1] - MF.yF) < .06) g.L = { c: [g.L.c[0], MF.yF], u: [1, 0] }; });
     segs.forEach((g, k) => {
       let nn = [0, 0, 0]; for (let j = g.a; j <= g.b; j++) if (run[j].nrm) nn = add(nn, run[j].nrm); nn = len(nn) > 1e-6 ? norm(nn) : null;
       for (let j = g.a; j <= g.b; j++) { const q = run[j];
         if ((j === g.a && k > 0) || (j === g.b && k < segs.length - 1)) continue; /* coin : traité plus bas */
-        const t = g.b - g.a >= 2 ? onRay(q, g.L) : null; if (t != null && Math.abs(t - q.t) < Math.max(.05, .03 * q.t)) { q.t = t; q.p = add(O, mul(q.d, t)); }
-        if (nn && g.b - g.a >= 2) q.nrm = nn; }
+        const fl = g.L.u[1] === 0 && g.L.c[1] === MF.yF, t = g.b - g.a >= 2 || fl ? onRay(q, g.L) : null;
+        if (t != null && (fl || Math.abs(t - q.t) < Math.max(.05, .03 * q.t))) { q.t = t; q.p = add(O, mul(q.d, t)); }
+        if (fl) q.nrm = UP; else if (nn && g.b - g.a >= 2) q.nrm = nn; }
     });
     for (let k = 0; k < segs.length - 1; k++) { const q = run[segs[k].b], m = meet(segs[k].L, segs[k + 1].L); /* coin : intersection des deux droites */
       if (m && Math.hypot(m[0] - pts[segs[k].b][0], m[1] - pts[segs[k].b][1]) < .06) { q.p = add(add(O, mul(MF.n, m[0])), [0, m[1] - O[1], 0]); q.t = len(sub(q.p, O)); } }
   }
+  /* dernier passage : un point à moins de 2,5 cm du sol et tourné vers le haut est sur le sol, exactement */
+  for (const q of out) { const dy = q.p[1] - MF.yF; if (Math.abs(dy) < 1e-5 || Math.abs(dy) > .025 || q.d[1] > -1e-3) continue;
+    const t = (O[1] - MF.yF) / -q.d[1]; if ((q.nrm && q.nrm[1] > .9) || (!q.nrm && Math.abs(t - q.t) < .04)) { q.t = t; q.p = add(O, mul(q.d, t)); q.nrm = UP; } }
 }
 function xrSpot(sun, t) {
   if (sun.alt <= .3) return null;
@@ -711,11 +736,12 @@ function hud(P, V, W, H, sun, cam, prof) {
       const c = m4x(PV, T), vs = m4x(V, T); let dx, dy;
       if (vs[2] < 0 && c[3] > .05) { dx = c[0] / c[3]; dy = -c[1] / c[3]; } else { dx = Math.sign(vs[0]) || 1; dy = 0; }
       const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
-      const bx = Math.max(10, W / 2 - 110), by = Math.max(10, H / 2 - 110), k = Math.min(Math.abs(dx) > 1e-6 ? bx / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-6 ? by / Math.abs(dy) : 1e9);
-      g.style.left = (W / 2 + dx * k) + 'px'; g.style.top = (H / 2 + dy * k) + 'px'; $('garr').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
       const right = [V[0], V[4], V[8]], fwd = [-V[2], -V[6], -V[10]], to = sub(T, cam), dif = Math.atan2(to[0] * right[0] + to[2] * right[2], to[0] * fwd[0] + to[2] * fwd[2]) * R2D;
-      $('gtx').textContent = Math.abs(dif) > 25 ? `tourne-toi de ${Math.round(Math.abs(dif))}° vers la ${dif > 0 ? 'droite' : 'gauche'}` : (dy > 0 ? 'baisse le téléphone' : 'lève le téléphone');
-      g.hidden = false;
+      $('gtx').textContent = Math.abs(dif) > 25 ? `${Math.round(Math.abs(dif))}° à ${dif > 0 ? 'droite' : 'gauche'}` : (dy > 0 ? 'plus bas' : 'plus haut');
+      g.hidden = false; /* la pastille reste entière à l'écran, collée au bord du côté de la ligne */
+      const gw = g.offsetWidth || 200, gh = g.offsetHeight || 40, bx = Math.max(10, W / 2 - gw / 2 - 14), by = Math.max(10, H / 2 - gh / 2 - 90),
+        k = Math.min(Math.abs(dx) > 1e-6 ? bx / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-6 ? by / Math.abs(dy) : 1e9);
+      g.style.left = (W / 2 + dx * k) + 'px'; g.style.top = (H / 2 + dy * k) + 'px'; $('garr').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     }
   }
   if (S.debug) { const m = $('msg'); m.hidden = false; m.textContent = `mode ${S.mode} · nord : ${S.mode === 'fb' ? (FB.hasNorth ? 'boussole' : 'aucun') : (COMP.src || 'aucun')} (${COMP.n}) · mesures accueil ${COMP.ev - COMP.evXR}, en RA ${COMP.evXR}${COMP.diag ? ` · pont ${COMP.diag.ok ? 'oui' : 'non'} (${COMP.diag.gap == null ? '-' : COMP.diag.gap.toFixed(1) + ' s'}, ${COMP.diag.tilt == null ? '-' : COMP.diag.tilt.toFixed(1) + '°'}, ${COMP.diag.still ? 'immobile' : 'bouge'})` : ''} · déclinaison ${decl().toFixed(1)}° · ancre ${XR.anchor ? 'oui' : 'non'} · suivi ${XR.lostShown ? 'perdu' : 'ok'} · profondeur ${XR.depth ? 'oui' : 'non'} · murs ${XR.planes.length} · lat ${S.lat.toFixed(2)}${S.geo ? '' : ' (défaut)'}`; }
@@ -729,13 +755,10 @@ function enterUI(mode) { $('landing').hidden = true; const ui = $('ui'); ui.hidd
 function leaveUI() { $('ui').hidden = true; $('landing').hidden = false; S.mode = null; S.phase = 'landing'; S.sim = false; closeSheets(); }
 const IS_BRAVE = !!(navigator.brave && typeof navigator.brave.isBrave === 'function');
 const chromeURL = () => 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end';
-function noCompMsg() { /* pourquoi le nord manque, en clair, avec de quoi diagnostiquer */
-  const d = COMP.diag, f = v => String(v.toFixed(1)).replace('.', ',');
+function noCompMsg() { /* pourquoi le nord manque, en clair */
   if (!COMP.ev && IS_BRAVE) return 'Brave bloque la boussole pour tous les sites : sans elle, impossible de trouver le nord. Ouvre cette page dans Chrome.';
   if (!COMP.ev) return 'Ce navigateur ne transmet aucune donnée de boussole. Dans Chrome : ⋮ → Paramètres → Paramètres des sites → Capteurs de mouvement → Autoriser, puis touche Relancer.';
-  let why = 'aucune mesure avant le lancement';
-  if (d && d.gap != null) why = !d.still ? 'téléphone en mouvement au lancement' : d.tilt != null && d.tilt >= 3.5 ? `téléphone tourné de ${f(d.tilt)}° au démarrage` : `dernière mesure ${f(d.gap)} s avant l’image`;
-  return `${COMP.evXR ? 'La boussole répond mal pendant la réalité augmentée' : 'Chrome coupe la boussole pendant la réalité augmentée'} et le nord n’a pas pu être repris au lancement (${why}). Touche Relancer, puis garde le téléphone immobile jusqu’à l’apparition de l’image.`;
+  return `${COMP.evXR ? 'La boussole répond mal' : 'Chrome coupe la boussole'} pendant la réalité augmentée : le nord n’a pas pu être repris. Touche Relancer et garde le téléphone immobile jusqu’à l’image.`; /* la cause précise reste dans ?debug */
 }
 function setPhase(ph) {
   S.phase = ph; toastT++;

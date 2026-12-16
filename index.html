@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101216">
+<meta name="theme-color" content="#0f0e0c">
 <title>Méridienne AR</title>
 <style>
 /* Polices hébergées avec le site (licence SIL OFL, voir fonts/) : aucune ressource externe */
@@ -12,29 +12,32 @@
 @font-face{font-family:Inter;font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
 @font-face{font-family:"Cormorant Garamond";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/cormorant-garamond-latin-700-normal.woff2) format("woff2")}
-:root{color-scheme:light dark;--bg:#f7f6f2;--ink:#1b1f26;--mute:#5a5f67;--line:#dcd8cd;--card:#fff;--brass:#86610f;--brass2:#c99a35;--sun:#d9690a}
-@media (prefers-color-scheme:dark){:root{--bg:#101216;--ink:#ece8df;--mute:#a6a59e;--line:#2c3037;--card:#171a20;--brass:#e3bf68;--sun:#ffad3b}}
+:root{color-scheme:light dark;--bg:#f5f2ea;--ink:#1d1b17;--mute:#6b665c;--line:#e0d9c9;--card:#fbf9f4;--brass:#8a6a2c;--brass2:#c9a15a;--sun:#e56a1f}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0e0c;--ink:#efe9dc;--mute:#a39c8e;--line:#2a2722;--card:#171511;--brass:#d8b26a;--brass2:#d8b26a;--sun:#ff8a3d}}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit}
-h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:700;line-height:1.05;letter-spacing:-.01em;margin:0;font-size:clamp(42px,7vw,72px)}
+h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:700;line-height:1.02;letter-spacing:-.01em;margin:0;font-size:clamp(44px,7vw,74px)}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* Accueil */
-#landing{min-height:100%;display:grid;gap:32px 72px;align-content:center;justify-content:center;grid-template-columns:minmax(0,520px);padding:max(24px,env(safe-area-inset-top)) max(5vw,20px) max(24px,env(safe-area-inset-bottom))}
-@media(min-width:900px){#landing{grid-template-columns:minmax(0,520px) minmax(0,360px);align-items:center}}
-.sub{font-size:19px;color:var(--mute);margin:.6em 0 0;max-width:34ch}
-.start{margin-top:28px}
-.primary{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;border:0;border-radius:28px;background:var(--ink);color:var(--bg);font-weight:600;font-size:17px;cursor:pointer}
-.primary:disabled{opacity:.5;cursor:default}
-.primary:focus-visible,.ib:focus-visible,.chip:focus-visible{outline:3px solid var(--brass2);outline-offset:3px}
-.note{font-size:14px;color:var(--mute);margin:12px 0 0;max-width:44ch}
-.qr{justify-self:center;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px 22px 18px;width:min(100%,360px)}
-.qrimg svg{display:block;width:100%;height:auto;border-radius:8px}
-.qrtxt{font-weight:600;margin:14px 0 2px}
-.url{font-size:13px;color:var(--mute);margin:0;overflow-wrap:anywhere}
+/* Accueil : pierre claire, filet de laiton comme la ligne de Saint-Sulpice */
+#landing{min-height:100%;display:grid;gap:36px 80px;align-content:center;justify-content:center;grid-template-columns:minmax(0,500px);padding:max(28px,env(safe-area-inset-top)) max(6vw,24px) max(28px,env(safe-area-inset-bottom))}
+@media(min-width:900px){#landing{grid-template-columns:minmax(0,500px) minmax(0,320px);align-items:center}}
+h1::after{content:"";display:block;width:56px;height:2px;margin-top:18px;background:linear-gradient(90deg,var(--brass2),transparent)}
+.sub{font-size:18px;color:var(--mute);margin:16px 0 0;max-width:33ch}
+.start{margin-top:30px}
+.primary{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 26px;border:0;border-radius:26px;background:var(--ink);color:var(--bg);font-weight:600;font-size:16px;letter-spacing:.01em;cursor:pointer}
+.primary:disabled{opacity:.45;cursor:default}
+.primary:focus-visible,.ib:focus-visible,.chip:focus-visible{outline:2px solid var(--brass2);outline-offset:3px}
+.note{font-size:13.5px;color:var(--mute);margin:12px 0 0;max-width:46ch}
+#compassNote{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:500}
+#compassNote::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--brass2)}
+.qr{justify-self:center;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px 20px 16px;width:min(100%,320px)}
+.qrimg svg{display:block;width:100%;height:auto;border-radius:6px}
+.qrtxt{font-weight:500;margin:12px 0 2px;font-size:15px}
+.url{font-size:12.5px;color:var(--mute);margin:0;overflow-wrap:anywhere}
 
 /* Scène AR (mode boussole) */
 #stage{position:fixed;inset:0;background:#000;overflow:hidden}
@@ -42,40 +45,42 @@ h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:
 #cam{object-fit:cover}
 #gl{touch-action:none}
 
-/* Interface par-dessus la caméra */
-#ui{position:fixed;inset:0;pointer-events:none;color:#f3efe6;font-size:14px}
+/* Interface par-dessus la caméra : verre fumé discret, laiton, une seule couleur vive (le Soleil) */
+#ui{position:fixed;inset:0;pointer-events:none;color:#f4efe4;font-size:14px;--glass:rgba(18,16,13,.46);--edge:rgba(255,246,228,.12);--brassL:#e2c084;--sunL:#ff9a55}
 #ui button,#ui input,#ui .sheet{pointer-events:auto}
-.glass{background:rgba(14,16,20,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);border-radius:16px}
-.top{position:absolute;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-.pill{display:flex;align-items:center;gap:8px;padding:8px 13px;font-weight:600;white-space:nowrap}
-.badge{padding:0 8px;border-radius:9px;background:#ffb43d;color:#2a1a00;font-size:12px;line-height:20px}
-.tools{display:flex;gap:8px}
-.ib{width:44px;height:44px;display:grid;place-items:center;padding:0;cursor:pointer;color:#f3efe6}
-.ib svg{width:20px;height:20px}
-.ib[aria-pressed=true]{background:#f3efe6;color:#14161a}
-.msg{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 58px);transform:translateX(-50%);margin:0;padding:9px 14px;max-width:min(92vw,420px);text-align:center;line-height:1.4}
-.cross{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
-.cross::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff}
-.guide{position:absolute;left:50%;top:50%;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;transform:translate(-50%,-50%);line-height:1.3;white-space:nowrap}
-.guide svg{flex:none;width:30px;height:30px}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid var(--edge);border-radius:18px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.top{position:absolute;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pill{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:20px;font-weight:500;font-size:13.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.badge{display:flex;align-items:center;gap:6px;color:var(--sunL);font-size:12.5px;font-weight:600}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sunL);box-shadow:0 0 8px var(--sunL)}
+.tools{display:flex;gap:6px}
+.ib{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;padding:0;cursor:pointer;color:#f4efe4}
+.ib svg{width:18px;height:18px}
+.ib[aria-pressed=true]{background:rgba(244,239,228,.92);color:#1d1b17}
+.msg{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 54px);transform:translateX(-50%);margin:0;padding:9px 14px;width:max-content;max-width:min(86vw,340px);text-align:center;line-height:1.4;font-size:13.5px}
+.cross{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:1.5px solid rgba(255,255,255,.85);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.cross::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:#fff}
+.guide{position:absolute;left:50%;top:50%;display:flex;align-items:center;gap:8px;padding:5px 13px 5px 5px;border-radius:20px;transform:translate(-50%,-50%);line-height:1.25;white-space:nowrap;font-size:13px}
+.guide svg{flex:none;width:28px;height:28px}
+.guide b{font-weight:600}
 .bottom{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:stretch;gap:10px}
-.sign{display:flex;gap:12px;align-items:center;padding:8px 16px 8px 10px;align-self:flex-start}
-.sign .g{flex:none;width:40px;height:40px;color:#ffc861;display:grid;place-items:center}
-.sign b{display:block;font-size:17px;font-weight:600;line-height:1.2}
-.sign span span{font-size:13px;color:#d9d3c5}
-#ui .primary{background:#f3efe6;color:#14161a;align-self:center;min-width:min(100%,280px)}
-.sheet{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));padding:14px 16px 16px;max-width:460px;margin:0 auto}
-.sheet h2{font:600 15px Inter,system-ui,sans-serif;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:8px}
-.row output{color:#d9d3c5;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sign{display:flex;gap:10px;align-items:center;padding:6px 14px 6px 8px;border-radius:22px;align-self:flex-start}
+.sign .g{flex:none;width:32px;height:32px;color:var(--brassL);display:grid;place-items:center}
+.sign b{display:block;font-size:15px;font-weight:600;line-height:1.2}
+.sign span span{font-size:12px;color:rgba(244,239,228,.7)}
+#ui .primary{background:rgba(244,239,228,.95);color:#1d1b17;align-self:center;min-width:min(100%,260px);min-height:50px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.sheet{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));padding:14px 16px 16px;max-width:440px;margin:0 auto;border-radius:22px}
+.sheet h2{font:600 14.5px Inter,system-ui,sans-serif;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:8px;font-size:13.5px}
+.row output{color:rgba(244,239,228,.75);font-variant-numeric:tabular-nums;white-space:nowrap}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#f3efe6;cursor:pointer;font-size:14px}
-.chip[aria-pressed=true]{background:#f3efe6;color:#14161a}
-#ui input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:40px;background:transparent;margin:0}
-#ui input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
-#ui input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;border-radius:50%;background:#f3efe6;border:2px solid #c99a35}
-#ui input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
-#ui input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#f3efe6;border:2px solid #c99a35}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid rgba(255,246,228,.18);background:rgba(255,246,228,.06);color:#f4efe4;cursor:pointer;font-size:13.5px}
+.chip[aria-pressed=true]{background:rgba(244,239,228,.92);color:#1d1b17}
+#ui input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:36px;background:transparent;margin:0}
+#ui input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:rgba(255,246,228,.25)}
+#ui input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-9.5px;border-radius:50%;background:#f4efe4;border:2px solid var(--brassL)}
+#ui input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:rgba(255,246,228,.25)}
+#ui input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#f4efe4;border:2px solid var(--brassL)}
 .fbonly,.xronly{display:none}
 #ui.fb .fbonly,#ui.xr .xronly{display:block}
 #ui.fb .chips.fbonly,#ui.xr .chips.xronly{display:flex}
@@ -109,14 +114,14 @@ h1{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:
   <div class="top">
     <div class="pill glass"><span id="tTime"></span><span id="tNoon" class="badge" hidden>midi solaire</span></div>
     <div class="tools">
-      <button class="ib glass" id="bSim" aria-label="Simuler la date et l’heure" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
-      <button class="ib glass" id="bSet" aria-label="Réglages" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
-      <button class="ib glass" id="bQuit" aria-label="Quitter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button class="ib glass" id="bSim" aria-label="Simuler la date et l’heure" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+      <button class="ib glass" id="bSet" aria-label="Réglages" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      <button class="ib glass" id="bQuit" aria-label="Quitter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
   </div>
   <p class="msg glass" id="msg" hidden></p>
   <div class="cross" id="cross" hidden></div>
-  <div class="guide glass" id="guide" hidden><svg viewBox="0 0 30 30" id="garr" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#ffb43d"/><path d="M8 15h12M15 9l6 6-6 6" stroke="#2a1a00" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Méridienne</b><br><span id="gtx"></span></span></div>
+  <div class="guide glass" id="guide" hidden><svg viewBox="0 0 30 30" id="garr" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#e2c084"/><path d="M9 15h11M15.5 10l5 5-5 5" stroke="#1d1b17" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Méridienne</b><br><span id="gtx"></span></span></div>
   <div class="bottom" id="bottom">
     <button class="primary" id="bAct" hidden></button>
     <div class="sign glass"><span class="g" id="sG"></span><span><b id="sN"></b><span id="sD"></span></span></div>

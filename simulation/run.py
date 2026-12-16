@@ -93,9 +93,12 @@ SCENARIOS = {
         traj=traj_base()[:7] + [dict(t=13000, p=[.75, 1.55, -.6], yaw=-12, pitch=-28), dict(t=17000, p=[.75, 1.55, -.6], yaw=-12, pitch=-28),
                                 dict(t=20000, p=[.15, 1.5, 1.1], yaw=0, pitch=-15), dict(t=24000, p=[.15, 1.5, 1.1], yaw=0, pitch=-15),
                                 dict(t=27000, p=[1.2, 1.6, -1.2], yaw=-25, pitch=-32), dict(t=31000, p=[1.2, 1.6, -1.2], yaw=-25, pitch=-32),
-                                dict(t=34000, p=[1.25, 1.5, .55], yaw=238, pitch=-6), dict(t=40000, p=[1.25, 1.5, .55], yaw=238, pitch=-6)],
-        steps=[(1500, "click", "btnStart"), (3000, "shot", "0_balayage"), (6500, "markpose", None), (6500, "click", "bAct"), (12000, "noon", None),
-               (16500, "shot", "1_pilier"), (16500, "eval", "pilier"), (23500, "shot", "2_mur"), (30000, "shot", "3_ensemble"), (30000, "eval", "ensemble"), (36000, "shot", "4_soleil")]),
+                                dict(t=34000, p=[1.25, 1.5, .55], yaw=238, pitch=-6), dict(t=40000, p=[1.25, 1.5, .55], yaw=238, pitch=-6),
+                                dict(t=42000, p=[.05, 1.45, .9], yaw=180, pitch=6), dict(t=47000, p=[.05, 1.45, .9], yaw=180, pitch=6)],
+        steps=[(1000, "js", "() => document.getElementById('simfeed') && document.getElementById('simfeed').remove()"), (1200, "shotraw", "accueil"), (1500, "click", "btnStart"), (3000, "shot", "0_balayage"), (6500, "markpose", None), (6500, "click", "bAct"), (12000, "noon", None),
+               (16500, "shot", "1_pilier"), (16500, "eval", "pilier"), (23500, "shot", "2_mur"), (30000, "shot", "3_ensemble"), (30000, "eval", "ensemble"), (36000, "shot", "4_soleil"), (45000, "shot", "5_face_soleil")]),
+    "feuilles": sc("Captures : panneaux Temps et Réglages", traj=traj_base()[:7] + [dict(t=9000, p=[0, 1.45, .9], yaw=0, pitch=-35), dict(t=30000, p=[0, 1.45, .9], yaw=0, pitch=-35)],
+        steps=[(1500, "click", "btnStart"), (6500, "click", "bAct"), (10000, "click", "bSim"), (11000, "shot", "temps"), (11500, "click", "bClose1"), (12000, "click", "bSet"), (13000, "shot", "reglages"), (13500, "click", "bClose2"), (14500, "shot", "vue")]),
     "chrome_recent": sc("Chrome récent : profondeur en « unsigned-short » seulement", features=dict(depthFormats=["float32", "unsigned-short"], depthSupported=["unsigned-short"])),
     "chrome_ancien": sc("Chrome ancien : « unsigned-short » inconnu", features=dict(depthFormats=["luminance-alpha", "float32"])),
     "profondeur_float": sc("Profondeur fournie en float32", features=dict(depthSupported=["float32"])),
@@ -116,6 +119,8 @@ SCENARIOS = {
         traj=[dict(t=0, p=[0, 1.4, 0], yaw=30, pitch=-45), dict(t=5200, p=[0, 1.4, 0], yaw=30, pitch=-45), dict(t=7000, p=[.1, 1.35, .1], yaw=-20, pitch=-62), dict(t=8500, p=[0, 1.4, 0], yaw=10, pitch=-50),
               dict(t=10000, p=[0, 1.4, 0], yaw=10, pitch=-50), dict(t=13000, p=[.5, 1.5, -.5], yaw=-15, pitch=-32), dict(t=40000, p=[.5, 1.5, -.5], yaw=-15, pitch=-32)],
         steps=[(1500, "click", "btnStart"), (9400, "js", "() => console.log('DIAG ' + JSON.stringify({ ph: __mer.S.phase, d: __mer.COMP.diag, src: __mer.COMP.src, ev: __mer.COMP.ev, pre: __mer.COMP.pre && __mer.COMP.pre.stable }))"), (9500, "markpose", None), (9500, "click", "bAct"), (15000, "eval", "posée")]),
+    "sol_reel": sc("Sol réaliste : plans de sol d'ARCore à ±2 cm, profondeur bruitée (4 %, biais 3 %)", planes=dict(floorWave=.02), depth=dict(noiseRel=.04, bias=.03)),
+    "sol_reel_sans_mur": sc("Grande salle, sol réaliste", boxes=[], planes=dict(floorWave=.02), depth=dict(noiseRel=.04, bias=.03)),
     "iphone": sc("iPhone, mode boussole", ios=dict(), compass=dict(mode="none"), steps=[(1500, "click", "btnStart"), (5000, "eval", "3,5 s"), (12000, "eval", "10,5 s"), (12500, "noon", None), (13000, "shot", "midi")]),
     "iphone_cap_tardif": sc("iPhone, le cap arrive après 6 s", ios=dict(noHeading="later"), compass=dict(mode="none"), steps=[(1500, "click", "btnStart"), (4500, "eval", "3 s"), (9000, "eval", "7,5 s")]),
 }
@@ -143,6 +148,7 @@ async def run_one(b, key, sc_, verbose=True, date="2026-12-21T10:00:00+00:00"):
         elif act == "noon": await pg.evaluate("() => document.getElementById('bNoon').click()")
         elif act == "js": await pg.evaluate(arg)
         elif act == "shot": await pg.evaluate("() => window.__simPaint()"); await pg.screenshot(path=os.path.join(ICI, "captures", f"{key}_{arg}.png"))
+        elif act == "shotraw": await pg.screenshot(path=os.path.join(ICI, "captures", f"{key}_{arg}.png"))
         elif act == "eval":
             r = await pg.evaluate("() => window.__simEval()"); r["quand"] = arg; res["evals"].append(r)
             if verbose: print(f"  [{arg}]", short(r))

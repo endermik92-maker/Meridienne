@@ -140,6 +140,7 @@
   }
   function noisyHit(h, o, d, st) {
     let n = h.n, p = h.p;
+    if (!h.box && PL.floorWave) { const dd = Math.hypot(h.p[0], h.p[2]), off = PL.floorWave * Math.sin(dd * 2.1 + 1); const den = d[1]; if (Math.abs(den) > 1e-6) { const t = (floorY + off - o[1]) / den; if (t > 0) p = add(o, mul(d, t)); } }
     if (st) { const ax = norm(cross(n, [0, 1, 0])); n = norm(add(n, mul([0, 1, 0], Math.sin(st.tilt)))); const pp = add(h.p, mul(h.n, st.off)), den = dot(n, d); if (Math.abs(den) > 1e-6) { const t = dot(sub(pp, o), n) / den; if (t > 0) p = add(o, mul(d, t)); } }
     p = add(p, [gauss() * PL.posNoise, gauss() * PL.posNoise * .3, gauss() * PL.posNoise]);
     const nn = norm(add(n, [gauss() * PL.nrmNoise * D2R, gauss() * PL.nrmNoise * D2R, gauss() * PL.nrmNoise * D2R]));
@@ -276,7 +277,7 @@
   window.__simPaint = (W = 206, H = 446) => {
     const cam = window.__lastCam; if (!cam) return; let cv = document.getElementById('simfeed');
     if (!cv) { cv = document.createElement('canvas'); cv.id = 'simfeed'; cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:0;image-rendering:auto'; document.body.prepend(cv);
-      const st = document.getElementById('stage'); st.hidden = false; st.style.zIndex = 1; st.style.background = 'transparent'; const v = document.getElementById('cam'); if (v) v.style.display = 'none'; }
+      const st = document.getElementById('stage'); st.hidden = false; st.style.zIndex = 1; st.style.background = 'transparent'; const ui = document.getElementById('ui'); if (ui) ui.style.zIndex = 2; /* comme l'overlay DOM de WebXR : l'interface au-dessus de l'image */ const v = document.getElementById('cam'); if (v) v.style.display = 'none'; }
     cv.width = W; cv.height = H; const g = cv.getContext('2d'), img = g.createImageData(W, H), FOVY = 64 * D2R, ty = Math.tan(FOVY / 2), tx = ty * (innerWidth / innerHeight), L = norm([.3, .8, .5]);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const u = (x + .5) / W, v = (y + .5) / H, dir = norm(add(add(mul(cam.R, (2 * u - 1) * tx), mul(cam.U, (1 - 2 * v) * ty)), cam.F)), h = cast(cam.pos, dir); let c = [40, 44, 52];
@@ -308,12 +309,26 @@
     // erreur de détection : même rayon que la page, lancé dans la vraie pièce
     const errs = []; let worst = null;
     for (const q of prof) { const d = norm(sub(toW(q.p), O)), h = cast(O, d); if (!h) continue; const e = len(sub(toW(q.p), h.p)); errs.push(e); if (!worst || e > worst.e) worst = { e: +e.toFixed(3), z: +q.z.toFixed(1), vrai: h.face, t: +h.t.toFixed(2), affiche: +len(sub(toW(q.p), O)).toFixed(2) }; }
-    { /* rectitude de la ligne sur le mur : écart des points au-dessus du sol à leur droite moyenne, et angle maximal entre segments voisins */
-      const w = prof.filter(q => q.p[1] - MF.yF > .06 && !q.brk || (q.p[1] - MF.yF > .06)).map(q => [dot(sub(q.p, MF.O), MF.n), q.p[1]]);
-      if (w.length >= 4) { let cs = 0, cy = 0; for (const [x, y] of w) { cs += x; cy += y; } cs /= w.length; cy /= w.length; let sxx = 0, syy = 0, sxy = 0;
-        for (const [x, y] of w) { sxx += (x - cs) ** 2; syy += (y - cy) ** 2; sxy += (x - cs) * (y - cy); } const th = .5 * Math.atan2(2 * sxy, sxx - syy), nx = -Math.sin(th), ny = Math.cos(th);
-        let mx = 0; for (const [x, y] of w) mx = Math.max(mx, Math.abs((x - cs) * nx + (y - cy) * ny)); out.rectiMur = +mx.toFixed(4);
-        let kink = 0; for (let i = 1; i < w.length - 1; i++) { const a1 = Math.atan2(w[i][1] - w[i - 1][1], w[i][0] - w[i - 1][0]), a2 = Math.atan2(w[i + 1][1] - w[i][1], w[i + 1][0] - w[i][0]); kink = Math.max(kink, Math.abs(((a2 - a1) * R2D + 540) % 360 - 180)); } out.coudeMur = +kink.toFixed(1); } }
+    { /* rectitude : pour chaque face plane réellement touchée (mur, dessus de table, côté d'estrade…), écart des points à leur droite 3D
+         et angle maximal entre segments voisins ; les segments de moins de 3 mm (points confondus) sont ignorés */
+      const runs = []; let cur = null;
+      for (const q of prof) { if (q.brk) { cur = null; continue; } const P = toW(q.p), h = cast(O, norm(sub(P, O)));
+        const key = h ? (h.box ? h.box.id + h.face : 'sol') : null; if (!key || key === 'sol') { cur = null; continue; }
+        if (!cur || cur.key !== key) { cur = { key, pts: [] }; runs.push(cur); } cur.pts.push(P); }
+      let mx = null, kink = 0; out.murDetail = [];
+      for (const r of runs) { const w = r.pts; if (w.length < 4) continue; const m0 = mx || 0, k0 = kink; let rm = 0, rk = 0, rki = -1;
+        const c = w.reduce((s, p) => add(s, p), [0, 0, 0]).map(v => v / w.length); let u = sub(w[w.length - 1], w[0]); if (len(u) < .05) continue; u = norm(u);
+        for (let it = 0; it < 6; it++) { let acc = [0, 0, 0]; for (const p of w) { const d = sub(p, c); acc = add(acc, mul(d, dot(d, u))); } if (len(acc) > 1e-9) u = norm(acc); }
+        for (const p of w) { const d = sub(p, c), e = len(sub(d, mul(u, dot(d, u)))); mx = Math.max(mx || 0, e); rm = Math.max(rm, e); }
+        let prev = null; for (let i = 1; i < w.length; i++) { const sg = sub(w[i], w[i - 1]); if (len(sg) < .003) continue; const dn = norm(sg);
+          if (prev) { const an = Math.acos(Math.max(-1, Math.min(1, dot(prev, dn)))) * R2D; kink = Math.max(kink, an); if (an > rk) { rk = an; rki = i; } } prev = dn; }
+        out.murDetail.push({ key: r.key, n: w.length, ecart: +rm.toFixed(3), coude: +rk.toFixed(1), ou: rki, pts: rk > 5 ? w.slice(Math.max(0, rki - 3), rki + 3).map(p => p.map(v => +v.toFixed(3))) : undefined }); }
+      if (mx != null) { out.rectiMur = +mx.toFixed(4); out.coudeMur = +kink.toFixed(1); } }
+    { const fl = []; for (const q of prof) { const P = toW(q.p), d = norm(sub(P, O)), h = cast(O, d); if (h && !h.box) fl.push([len(sub(P, O)), P[1] - floorY, dot(sub(P, O), nW)]); }
+      if (fl.length >= 3) { out.solOndul = +Math.max(...fl.map(f => Math.abs(f[1]))).toFixed(4); let k = 0, prev = null, recul = 0;
+        for (let i = 1; i < fl.length; i++) { const dx = fl[i][2] - fl[i - 1][2], dy = fl[i][1] - fl[i - 1][1]; if (Math.hypot(dx, dy) < .003) { recul = Math.max(recul, Math.hypot(dx, dy)); continue; }
+          const a = Math.atan2(dy, dx); if (prev != null) { const dd = Math.abs(((a - prev) * R2D + 540) % 360 - 180); if (dd > 90) recul = Math.max(recul, Math.hypot(dx, dy)); if (dd > k && dd > 5) out.solDetail = fl.slice(Math.max(0, i - 4), i + 3).map(f => f.map(v => +v.toFixed(3))); k = Math.max(k, dd); } prev = a; }
+        out.solCoude = +k.toFixed(1); out.solRecul = +recul.toFixed(4); } }
     errs.sort((a, b) => a - b); out.detMed = errs.length ? +errs[errs.length >> 1].toFixed(3) : null; out.detP90 = errs.length ? +errs[Math.floor(errs.length * .9)].toFixed(3) : null; out.detPire = worst;
     // repères des solstices / équinoxes : position affichée contre la vraie (vrai œilleton, vrai nord)
     const lat = CFG.lat ?? 48.851, marks = {};

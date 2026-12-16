@@ -44,11 +44,12 @@ Une fois posée, la méridienne est accrochée à la pièce (ancre ARCore) : sa 
 La tache de soleil et les repères tiennent compte de la réfraction de l'atmosphère, comme sur une vraie méridienne.
 
 Ce que l'on voit :
-- **l'œilleton** : le disque doré percé, en l'air, là où était l'objectif du téléphone quand on a posé la méridienne, avec son fil à plomb pointillé jusqu'au sol ;
+- **la ligne** : un fin filet de laiton, comme celui de Saint-Sulpice, avec de simples traits aux solstices, aux équinoxes et à l'entrée de chaque signe ; les signes sont gravés à côté, et celui du moment s'éclaire ; un petit cercle orange marque le jour ;
+- **l'œilleton** : le petit disque doré, en l'air, là où était l'objectif du téléphone quand on a posé la méridienne, avec son fil à plomb pointillé jusqu'au sol ;
 - **le Soleil** : le disque orange, dans sa vraie direction vue depuis l'œilleton (il reste visible même derrière un mur, puisqu'il est dans le ciel) ;
 - **la tache de lumière** : le disque blanc sur le sol ou le mur, là où la lumière passée par l'œilleton arrive ; à midi solaire, elle se pose sur la ligne, au repère du jour.
 
-Sur un mur ou un sol plat, la ligne est rendue parfaitement droite : les mesures sont regroupées par surface et ajustées sur une droite.
+Sur un mur, un sol, un dessus de table ou une marche, la ligne est rendue parfaitement droite : les mesures sont regroupées par surface et ajustées sur une droite ; un point de mesure isolé et bruité (au ras d'une arête, par exemple) est ramené sur la droite, et un point à moins de 2,5 cm du sol est posé exactement sur le sol.
 
 **iPhone (Safari) et autres navigateurs** : mode boussole. Safari ne donne pas accès à la réalité augmentée du web, donc :
 - le sol est supposé plat, 1,40 m sous le téléphone (réglable dans Réglages) ;
