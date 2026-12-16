@@ -689,8 +689,11 @@ function reportError(e) { console.error(e); if (!errShown) { errShown = true; ms
 function landingNote(text, err) { const n = $('modeNote'); n.textContent = text; n.style.color = err ? 'var(--sun)' : ''; }
 function enterUI(mode) { $('landing').hidden = true; const ui = $('ui'); ui.hidden = false; ui.className = mode; closeSheets(); }
 function leaveUI() { $('ui').hidden = true; $('landing').hidden = false; S.mode = null; S.phase = 'landing'; S.sim = false; closeSheets(); }
+const IS_BRAVE = !!(navigator.brave && typeof navigator.brave.isBrave === 'function');
+const chromeURL = () => 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end';
 function noCompMsg() { /* pourquoi le nord manque, en clair, avec de quoi diagnostiquer */
   const d = COMP.diag, f = v => String(v.toFixed(1)).replace('.', ',');
+  if (!COMP.ev && IS_BRAVE) return 'Brave bloque la boussole pour tous les sites : sans elle, impossible de trouver le nord. Ouvre cette page dans Chrome.';
   if (!COMP.ev) return 'Ce navigateur ne transmet aucune donnée de boussole. Dans Chrome : ⋮ → Paramètres → Paramètres des sites → Capteurs de mouvement → Autoriser, puis touche Relancer.';
   let why = 'aucune mesure avant le lancement';
   if (d && d.gap != null) why = !d.still ? 'téléphone en mouvement au lancement' : d.tilt != null && d.tilt >= 3.5 ? `téléphone tourné de ${f(d.tilt)}° au démarrage` : `dernière mesure ${f(d.gap)} s avant l’image`;
@@ -764,7 +767,7 @@ $('bWallClr').addEventListener('click', () => { S.walls = []; FB.dirty = true; c
 
 function compassNote() { /* état de la boussole sur l'accueil : on voit tout de suite si le navigateur la transmet */
   const el = $('compassNote'); if ($('landing').hidden) return; const now = performance.now();
-  el.textContent = !COMP.ev ? (now > 2500 ? 'Boussole : aucune donnée. Dans Chrome : ⋮ → Paramètres → Paramètres des sites → Capteurs de mouvement → Autoriser.' : 'Boussole : …')
+  el.textContent = !COMP.ev ? (now > 2500 ? (IS_BRAVE ? 'Boussole : bloquée par Brave.' : 'Boussole : aucune donnée. Dans Chrome : ⋮ → Paramètres → Paramètres des sites → Capteurs de mouvement → Autoriser.') : 'Boussole : …')
     : now - COMP.t > 1500 ? 'Boussole : en pause' : compassStill(800) != null ? 'Boussole : prête ✓' : 'Boussole : tiens le téléphone immobile';
 }
 async function init() {
@@ -780,6 +783,9 @@ async function init() {
   let xr = false; try { xr = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) { xr = false; }
   const cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   if (force === 'boussole') xr = false;
+  if (IS_BRAVE && /Android/i.test(navigator.userAgent)) { /* Brave n'envoie aucun capteur de mouvement aux sites : la méridienne ne peut pas être orientée */
+    b.textContent = 'Ouvrir dans Chrome'; b.disabled = false; b.onclick = () => { location.href = chromeURL(); };
+    landingNote('Brave bloque la boussole du téléphone pour tous les sites, donc le nord ne peut pas être trouvé. Ouvre cette page dans Chrome : le bouton ci-dessus le fait directement.', true); return; }
   if (xr) { $('compassNote').hidden = false; setInterval(compassNote, 400); b.textContent = 'Lancer la réalité augmentée'; b.disabled = false; b.onclick = startXR; landingNote('Les murs et les reliefs sont détectés automatiquement. Autorise la caméra et la position. Conseil : fais d’abord deux ou trois « 8 » avec le téléphone pour calibrer sa boussole, puis garde-le immobile pendant le lancement.'); }
   else if (mobile && cam) { b.textContent = 'Lancer en mode boussole'; b.disabled = false; b.onclick = startFB; landingNote('Ce navigateur ne gère pas la réalité augmentée du web : le sol est supposé plat et les murs se placent en les visant.'); }
   else { b.hidden = true; landingNote('Ouvre cette page sur un téléphone : Android avec Chrome pour la version complète, iPhone en mode boussole.'); }

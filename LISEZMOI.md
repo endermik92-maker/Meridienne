@@ -31,7 +31,7 @@ Ouvre l'adresse du site sur un ordinateur : la page affiche un grand QR code qui
 
 ## Sur le téléphone
 
-**Android avec Chrome** : réalité augmentée complète. Le téléphone doit gérer ARCore (application « Services Google Play pour la RA », liste des appareils : https://developers.google.com/ar/devices).
+**Android avec Chrome** : réalité augmentée complète. **Brave ne convient pas** : il bloque la boussole et les capteurs de mouvement pour tous les sites, donc le nord ne peut pas être trouvé ; la page le détecte et propose « Ouvrir dans Chrome ». Le téléphone doit gérer ARCore (application « Services Google Play pour la RA », liste des appareils : https://developers.google.com/ar/devices).
 1. À l'accueil, autoriser la position. Faire deux ou trois « 8 » avec le téléphone (calibration de la boussole), puis le tenir immobile une seconde et toucher « Lancer la réalité augmentée ». Si Chrome coupe la boussole pendant la réalité augmentée, l'app garde la mesure prise juste avant le lancement, d'où l'immobilité.
 2. Balayer doucement le sol jusqu'à voir l'anneau blanc.
 3. Tenir le téléphone à l'endroit voulu pour l'œilleton, dans n'importe quelle direction, puis toucher « Poser la méridienne » (ou l'écran).
