@@ -52,11 +52,11 @@ def steps_base(extra=()):
 BASE = dict(seed=7, lat=48.851, lon=2.335, boxes=[MUR], traj=traj_base(), tracking=dict(yaw0=37), compass=dict(), planes=dict(), depth=dict(), features=dict())
 
 def sc(name, steps=None, **kw):
-    cfg = copy.deepcopy(BASE); geo = kw.pop("geo", (cfg["lat"], cfg["lon"]))
+    cfg = copy.deepcopy(BASE); geo = kw.pop("geo", (cfg["lat"], cfg["lon"])); date = kw.pop("date", None)
     for k, v in kw.items():
         if isinstance(v, dict) and isinstance(cfg.get(k), dict): cfg[k].update(v)
         else: cfg[k] = v
-    return dict(name=name, cfg=cfg, steps=steps or steps_base(), geo=geo)
+    return dict(name=name, cfg=cfg, steps=steps or steps_base(), geo=geo, **({"date": date} if date else {}))
 
 SCENARIOS = {
     "base": sc("Mur droit à 2,2 m, tout fonctionne"),
@@ -99,6 +99,13 @@ SCENARIOS = {
                (16500, "shot", "1_pilier"), (16500, "eval", "pilier"), (23500, "shot", "2_mur"), (30000, "shot", "3_ensemble"), (30000, "eval", "ensemble"), (36000, "shot", "4_soleil"), (45000, "shot", "5_face_soleil")]),
     "feuilles": sc("Captures : panneaux Temps et Réglages", traj=traj_base()[:7] + [dict(t=9000, p=[0, 1.45, .9], yaw=0, pitch=-35), dict(t=30000, p=[0, 1.45, .9], yaw=0, pitch=-35)],
         steps=[(1500, "click", "btnStart"), (6500, "click", "bAct"), (10000, "click", "bSim"), (11000, "shot", "temps"), (11500, "click", "bClose1"), (12000, "click", "bSet"), (13000, "shot", "reglages"), (13500, "click", "bClose2"), (14500, "shot", "vue")]),
+    "nuit": sc("De nuit (23 h 30) : Soleil sous l'horizon, puis Midi solaire", date="2026-12-16T22:30:00+00:00",
+        traj=traj_base() + [dict(t=26000, p=[.05, 1.5, -.9], yaw=-10, pitch=-38), dict(t=31000, p=[.05, 1.5, -.9], yaw=-10, pitch=-38)],
+        steps=[(1500, "click", "btnStart"), (6500, "markpose", None), (6500, "click", "bAct"), (9000, "eval", "pose+2,5 s"), (12700, "eval", "message de nuit"),
+               (13000, "shot", "ligne"), (16000, "eval", "pose+9,5 s"), (21000, "shot", "midi_avant"), (21500, "noon", None), (24000, "eval", "midi, pose+17 s"), (24500, "click", "bReal"), (29500, "shot", "soleil_sous_sol"), (29500, "eval", "nuit, face au Soleil")]),
+    "pivot_boussole": sc("Boussole qui erre fort en RA : la ligne ne doit pas pivoter", compass=dict(walk=3.5, tau=6000)),
+    "position_tardive": sc("Position reçue 9 s après le lancement (Montréal, décl. −14°)", geo=(45.5, -73.57), geoDelay=9000, lat=45.5, lon=-73.57),
+    "pont_puis_boussole": sc("Boussole coupée au lancement, revenue 10 s plus tard", compass=dict(stopInXR=True, resumeInXR=10000), traj=traj_calme()),
     "chrome_recent": sc("Chrome récent : profondeur en « unsigned-short » seulement", features=dict(depthFormats=["float32", "unsigned-short"], depthSupported=["unsigned-short"])),
     "chrome_ancien": sc("Chrome ancien : « unsigned-short » inconnu", features=dict(depthFormats=["luminance-alpha", "float32"])),
     "profondeur_float": sc("Profondeur fournie en float32", features=dict(depthSupported=["float32"])),
@@ -168,7 +175,7 @@ async def main(keys):
             b = await p.chromium.launch(**({"executable_path": os.environ["CHROME"]} if os.environ.get("CHROME") else {}), args=["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"])
             for k in keys:
                 print(f"== {k} : {SCENARIOS[k]['name']}", flush=True); t0 = time.time()
-                try: r = await run_one(b, k, SCENARIOS[k])
+                try: r = await run_one(b, k, SCENARIOS[k], **({"date": SCENARIOS[k]["date"]} if SCENARIOS[k].get("date") else {}))
                 except Exception as e: traceback.print_exc(); r = {"key": k, "crash": str(e)}
                 if r.get("errs"): print("  ERREURS :", r["errs"][:5])
                 print(f"  ({time.time() - t0:.0f} s)", flush=True); out.append(r)

@@ -60,6 +60,11 @@ h1::after{content:"";display:block;width:56px;height:2px;margin-top:18px;backgro
 .msg{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 54px);transform:translateX(-50%);margin:0;padding:9px 14px;width:max-content;max-width:min(86vw,340px);text-align:center;line-height:1.4;font-size:13.5px}
 .cross{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:1.5px solid rgba(255,255,255,.85);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
 .cross::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:#fff}
+.sunind{position:absolute;display:flex;align-items:center;gap:6px;padding:4px 13px 4px 4px;border-radius:18px;transform:translate(-50%,-50%);font-size:13px;font-weight:600;white-space:nowrap}
+.sunind svg{flex:none;width:28px;height:28px}
+.sunind .sd{fill:#ff8a3d;filter:drop-shadow(0 0 4px #ff8a3d)}.sunind .sp{fill:#ff9a55}
+.sunind.night .sd{fill:#c2603a;filter:none}.sunind.night .sp{fill:#c98060}.sunind.night span{color:rgba(244,239,228,.75)}
+.badge.night{color:rgba(244,239,228,.72)}.badge.night::before{background:#c2603a;box-shadow:none}
 .guide{position:absolute;left:50%;top:50%;display:flex;align-items:center;gap:8px;padding:5px 13px 5px 5px;border-radius:20px;transform:translate(-50%,-50%);line-height:1.25;white-space:nowrap;font-size:13px}
 .guide svg{flex:none;width:28px;height:28px}
 .guide b{font-weight:600}
@@ -121,6 +126,7 @@ h1::after{content:"";display:block;width:56px;height:2px;margin-top:18px;backgro
   </div>
   <p class="msg glass" id="msg" hidden></p>
   <div class="cross" id="cross" hidden></div>
+  <div class="sunind glass" id="sunInd" hidden><svg viewBox="0 0 28 28" id="sarr" aria-hidden="true"><circle class="sd" cx="14" cy="14" r="5.5"/><path class="sp" d="M27 14l-4.2-3.3v6.6z"/></svg><span>Soleil</span></div>
   <div class="guide glass" id="guide" hidden><svg viewBox="0 0 30 30" id="garr" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#e2c084"/><path d="M9 15h11M15.5 10l5 5-5 5" stroke="#1d1b17" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Méridienne</b><br><span id="gtx"></span></span></div>
   <div class="bottom" id="bottom">
     <button class="primary" id="bAct" hidden></button>

@@ -227,6 +227,8 @@
       return session; } } });
   if (CFG.screenAngle) { try { Object.defineProperty(ScreenOrientation.prototype, 'angle', { get: () => CFG.screenAngle, configurable: true }); } catch (e) {} }
 
+  if (CFG.geoDelay && navigator.geolocation) { const g0 = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+    navigator.geolocation.getCurrentPosition = (ok, ko, o) => g0(p => setTimeout(() => ok(p), CFG.geoDelay), ko, o); }
   // ---------- boussole (nord magnétique, bruit, retard, perturbations) ----------
   const CP = Object.assign({ mode: 'event', rate: 60, latency: 30, noise: 1.2, walk: 1.5, tau: 4000, dist: [], stopInXR: false, decl: null, bias: 0 }, CFG.compass || {});
   let walk = 0, lastC = 0;
@@ -244,7 +246,7 @@
   }
   window.__compassMatrix = compassMatrix;
   function emit() {
-    if (CP.mode === 'none' || (CP.stopInXR && (session || window.__inPrompt)) || CFG.noSensors || typeof DeviceOrientationEvent === 'undefined') return;
+    if (CP.mode === 'none' || (CP.stopInXR && (session || window.__inPrompt) && !(CP.resumeInXR && session && now() - tStart > CP.resumeInXR)) || CFG.noSensors || typeof DeviceOrientationEvent === 'undefined') return;
     const t = now(), R = compassMatrix(t);
     if (CP.mode === 'event' || CP.mode === 'both') {
       const beta = Math.asin(Math.max(-1, Math.min(1, R[7]))), gamma = Math.atan2(-R[6], R[8]), alpha = Math.atan2(-R[1], R[4]);
@@ -293,12 +295,22 @@
   let truthO = null;
   window.__simSelect = () => { if (session) session.dispatchEvent(new Event('select')); };
   window.__simMarkPose = () => { truthO = camWorld(now()).pos; return truthO; };
+  /* rotation de la méridienne pendant l'utilisation : cap mesuré toutes les 200 ms tant qu'elle est posée et visible */
+  const NT = window.__simNorthTrace = { mf: null, v: [] };
+  setInterval(() => { const m = window.__mer; if (!m || m.S.mode !== 'xr') return; const MF = m.MF, XR = m.XR;
+    if (!MF || m.S.phase !== 'xr-posed' || XR.lostShown) { if (!MF) NT.mf = null; return; }
+    if (NT.mf !== MF) { NT.mf = MF; NT.v = []; }
+    const Aw = XR.anchor ? XR.anchor.anchorSpace.M : M.mul(M.inv(W2R(now())), XR.MA), d = M.dir(Aw, MF.n), n = norm([d[0], 0, d[2]]);
+    NT.v.push({ t: now(), a: Math.atan2(n[0], -n[2]) * R2D }); }, 200);
   window.__simEval = () => {
     const m = window.__mer; if (!m) return { err: 'pas de __mer' }; const MF = m.MF, XR = m.XR, S = m.S;
     const out = { phase: S.phase, nord: m.COMP.src, nComp: m.COMP.n, perdu: XR.lostShown, msg: (document.getElementById('msg').hidden ? '' : document.getElementById('msg').textContent), ancre: !!XR.anchor, plans: XR.planes.length,
       sourcesVivantes: session ? session.live.size : 0, sourcesMax: stats.maxLive, sourcesCreees: stats.srcCreated, lat: S.lat };
     if (MF && S.mode === 'fb' && m.FB.fwd) { const c = camWorld(now()), a = m.FB.fwd, b = c.F; out.ecartNord = +(Math.atan2(a[0] * -b[2] - -a[2] * b[0], a[0] * b[0] + a[2] * b[2]) * R2D).toFixed(2); out.fbNord = m.FB.hasNorth; return out; }
     if (!MF || S.mode !== 'xr') return out;
+    if (NT.v.length > 1) { const a0 = NT.v[0].a; let mx = 0, steps = 0, prev = a0; for (const x of NT.v) { mx = Math.max(mx, Math.abs(((x.a - a0) + 540) % 360 - 180)); if (Math.abs(((x.a - prev) + 540) % 360 - 180) > .2) steps++; prev = x.a; }
+      out.pivot = +mx.toFixed(2); out.pivots = steps; }
+    out.soleil = XR.dynInfo || null; const si = document.getElementById('sunInd'); out.indSoleil = !!(si && !si.hidden); const bd = document.getElementById('tNoon'); out.badge = bd && !bd.hidden ? bd.textContent : '';
     const Aw = XR.anchor ? XR.anchor.anchorSpace.M : M.mul(M.inv(W2R(now())), XR.MA); // repère A -> monde
     const toW = p => M.pt(Aw, p), dW = d => M.dir(Aw, d);
     const nW = norm([dW(MF.n)[0], 0, dW(MF.n)[2]]), TN = [0, 0, -1];

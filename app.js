@@ -44,7 +44,7 @@ function sunAt(ms, lat, lon) {
   const ha = w180(280.46061837 + 360.98564736629 * n + lon - ra * R2D), gd = sunDirENU(ha, dec, lat), altG = Math.asin(clamp(gd[2], -1, 1)) * R2D;
   /* la lumière est déviée par l'atmosphère : le Soleil paraît plus haut qu'il n'est (réfraction) */
   const alt = altG + refr(altG), hz = Math.hypot(gd[0], gd[1]) || 1, ca = Math.cos(alt * D2R), dir = [gd[0] / hz * ca, gd[1] / hz * ca, Math.sin(alt * D2R)];
-  return { ha, dec, lam: ((lam * R2D) % 360 + 360) % 360, dir, alt };
+  return { ha, dec, lam: ((lam * R2D) % 360 + 360) % 360, dir, alt, altG };
 }
 function utcAtSolar(y, m, d, mins, lon) { let t = Date.UTC(y, m, d) + (mins / 60 - lon / 15) * 36e5; const want = (mins / 60 - 12) * 15; for (let i = 0; i < 4; i++) t += w180(want - sunAt(t, 0, lon).ha) / 15 * 36e5; return t; }
 function crossTime(target, t0, step) {
@@ -165,6 +165,7 @@ function buildStatic(prof) {
   ring(N, add(MF.foot, [0, .002, 0]), UP, .022, .027, C.whiteA);
   return { N: new Float32Array(N), A: new Float32Array(A) };
 }
+const SUN_D = 1.3; /* distance d'affichage du Soleil depuis l'œilleton (m) */
 function buildDynamic(cam, spot, sunW, extra) {
   const N = [], A = [], SN = [], SA = []; /* SN, SA : le Soleil, dessiné par-dessus tout (il est « dans le ciel », derrière les murs) */
   if (MF) {
@@ -172,10 +173,14 @@ function buildDynamic(cam, spot, sunW, extra) {
     /* l'œilleton : là où était l'objectif du téléphone quand on a posé la méridienne (plaque dorée percée, fil à plomb jusqu'au sol) */
     if (len(sub(cam, O)) > .15) { disc(A, O, toC, .055, [1, .8, .35, .4], [1, .6, .15, 0]); ring(N, O, toC, .026, .03, [.07, .05, .03, .5]); ring(N, O, toC, .012, .027, C.brass);
       disc(N, O, toC, .012, [1, .99, .92, 1], [1, .9, .65, 1], 16); dashed(N, O, MF.foot, cam, .003, C.whiteA); }
-    /* le Soleil : un disque orange dans sa vraie direction, vu depuis l'œilleton */
-    if (sunW && sunW[1] > -.01) { const S = add(O, mul(sunW, 1.3)), toS = norm(sub(cam, S));
-      disc(SA, S, toS, .2, [1, .55, .18, .5], [1, .45, .08, 0]); disc(SN, S, toS, .055, [1, .82, .5, 1], [1, .52, .14, 1], 32);
-      beam(SA, S, O, cam, .008, [1, .66, .3, .3], [1, .85, .6, .45]); }
+    /* le Soleil : un disque orange dans sa vraie direction, vu depuis l'œilleton, de jour comme de nuit
+       (sous l'horizon, voilé et vu « à travers » le sol), relié à l'œilleton par l'axe de la lumière */
+    if (sunW) { const S = add(O, mul(sunW, SUN_D)), toS = norm(sub(cam, S)), up = sunW[1] > -.01;
+      if (up) { disc(SA, S, toS, .2, [1, .55, .18, .5], [1, .45, .08, 0]); disc(SN, S, toS, .055, [1, .82, .5, 1], [1, .52, .14, 1], 32); beam(SA, S, O, cam, .008, [1, .66, .3, .3], [1, .85, .6, .45]); }
+      else { disc(SA, S, toS, .15, [.95, .42, .2, .3], [.9, .35, .15, 0]); disc(SN, S, toS, .05, [1, .66, .48, .8], [.85, .38, .22, .8], 32); beam(SA, S, O, cam, .006, [.95, .55, .35, .25], [.95, .7, .5, .35]); }
+      if (!spot) { /* pas de tache (nuit, ou surface pas encore vue) : l'axe continue au-delà de l'œilleton et s'efface */
+        const dir = mul(sunW, -1); let L = 2.2; if (dir[1] < -1e-3) L = Math.min(L, (O[1] - MF.yF) / -dir[1]);
+        beam(A, O, add(O, mul(dir, L)), cam, .006, up ? [1, .92, .7, .42] : [.95, .7, .5, .3], [1, .92, .7, 0]); } }
     /* la tache : la lumière du Soleil passée par l'œilleton, sur le sol ou le mur */
     if (spot && sunW) {
       beam(A, O, spot.p, cam, .008, [1, .92, .7, .42], [1, .92, .7, .25]);
@@ -286,7 +291,7 @@ function deltaFrom(R, q) { /* écart de cap entre le repère WebXR et le vrai re
    de la pièce et on prend la médiane des zones, ce qui écarte une zone perturbée quand on s'est déplacé. */
 const cellKey = (x, z) => Math.floor(x / .6) + ',' + Math.floor(z / .6);
 function addDelta(d, src, pos, hd) {
-  if (src === 'boussole' && COMP.src !== 'boussole') { COMP.n = 0; COMP.c = COMP.s = 0; COMP.cells.clear(); COMP.hb = []; } /* les mesures en direct remplacent le pont */
+  if (src === 'boussole' && COMP.src !== 'boussole') { COMP.n = 0; COMP.c = COMP.s = 0; COMP.cells.clear(); COMP.hb = []; if (MF && S.mode === 'xr') { XR.recal = 'précisé par la boussole'; XR.estH = []; } } /* les mesures en direct remplacent le pont */
   if (COMP.n > 60 && Math.abs(w180((d - Math.atan2(COMP.s, COMP.c)) * R2D)) > 30) return;
   const a = Math.max(1 / 600, 1 / (COMP.n + 1)); COMP.c += (Math.cos(d) - COMP.c) * a; COMP.s += (Math.sin(d) - COMP.s) * a; COMP.n++; COMP.ver++; COMP.src = src;
   if (pos) { const k = cellKey(pos[0], pos[2]); let c = COMP.cells.get(k); if (!c) COMP.cells.set(k, c = { x: pos[0], z: pos[2], c: 0, s: 0, n: 0 });
@@ -316,7 +321,7 @@ function compassSample(pose) {
   if (now - H[0].t > 120) { let mx = 0; for (const h of H) { const p = h.q, dq = Math.abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w); mx = Math.max(mx, 2 * Math.acos(Math.min(1, dq)) * R2D); } rate = mx / ((now - H[0].t) / 1000); }
   /* « 8 » de calibration (rotation rapide pendant près d'une seconde) : la boussole vient de changer, on repart de zéro */
   const dtq = Math.min(100, now - (XR.lastQT || now)); XR.lastQT = now;
-  if (rate > 120) { XR.fastT = (XR.fastT || 0) + dtq; if (XR.fastT > 800 && !XR.waved && COMP.src === 'boussole') { XR.waved = true; COMP.n = 0; COMP.c = COMP.s = 0; COMP.cells.clear(); COMP.hb = []; XR.calWarn = false; } }
+  if (rate > 120) { XR.fastT = (XR.fastT || 0) + dtq; if (XR.fastT > 800 && !XR.waved && COMP.src === 'boussole') { XR.waved = true; COMP.n = 0; COMP.c = COMP.s = 0; COMP.cells.clear(); COMP.hb = []; XR.calWarn = false; if (MF) { XR.recal = 'recalé après calibration'; XR.estH = []; } } }
   else if (rate < 60) { XR.fastT = 0; XR.waved = false; }
   /* boussole et image ne sont pas synchronisées : on n'utilise que les instants où le téléphone tourne lentement */
   if (COMP.R && now - COMP.t < 100 && COMP.t > XR.startT) { if (rate < 25) { const f = m4dir(XR.MAi, quatM3(q).filter((_, i) => i % 3 === 2).map(v => -v)); addDelta(toA(deltaFrom(COMP.R, q)), 'boussole', pos, Math.hypot(f[0], f[2]) > .3 ? Math.atan2(f[0], -f[2]) * R2D : null); } return; }
@@ -328,7 +333,7 @@ function compassSample(pose) {
     COMP.diag = { gap: COMP.R ? (now - COMP.t) / 1000 : null, tilt, still: m != null || !!(COMP.pre && COMP.pre.stable), ok: !!(R && tilt < 3.5) };
     if (COMP.diag.ok) addDelta(toA(deltaFrom(R, q)), 'mesure avant lancement', null); }
 }
-const compassReady = () => COMP.n >= (COMP.src === 'boussole' ? 20 : 1) && Math.hypot(COMP.c, COMP.s) > .5;
+const compassReady = () => COMP.n >= (COMP.src === 'boussole' ? 45 : 1) && Math.hypot(COMP.c, COMP.s) > .5;
 const northA = () => { const d = headA() - decl() * D2R; return [Math.sin(d), 0, -Math.cos(d)]; }; /* nord géographique, repère A */
 
 /* ---------- Mode réalité augmentée (WebXR) ---------- */
@@ -610,6 +615,7 @@ function xrStep(t, frame) {
   }
   xrLost(lost && !!MF, t);
   const cam = m4pt(XR.MAi, camR), sun = sunNow(), spot = XR.lastSpot = MF && !lost ? xrSpot(sun, t) : null, dyn = lost && MF ? null : buildDynamic(cam, spot, sun.w, extra);
+  XR.dynInfo = dyn ? { soleil: dyn.SN.length > 0, axe: dyn.SA.length > 0, tache: !!spot, haut: +sun.alt.toFixed(2) } : null; /* pour les vérifications */
   for (const v of pose.views) { const vp = layer.getViewport(v); gl.viewport(vp.x, vp.y, vp.width, vp.height);
     if (!(lost && MF)) glDraw(v.projectionMatrix, m4mul(v.transform.inverse.matrix, XR.MA), [{ arr: dyn && dyn.SA, add: true, noOcc: true }, { arr: dyn && dyn.SN, noOcc: true }, { arr: XR.mesh && XR.mesh.N }, { arr: XR.mesh && XR.mesh.A, add: true }, { arr: dyn && dyn.A, add: true }, { arr: dyn && dyn.N }], MF ? vp : null); }
   if (t - XR.lastHud > 100) { XR.lastHud = t; hud(view.projectionMatrix, m4mul(view.transform.inverse.matrix, XR.MA), window.innerWidth, window.innerHeight, sun, cam, lost ? [] : XR.prof); }
@@ -632,7 +638,7 @@ function xrPose() {
 function xrDoPose(O, yF) {
   XR.pending = null; S.aimed = false;
   if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.MA = m4tr(O); XR.MAi = m4rinv(XR.MA); XR.anchor = null; XR.lost = false; XR.wantAnchor = XR.anchors ? O : null;
-  XR.planes = []; S.adj = 0; shiftCells(O); setFrame([0, 0, 0], yF - O[1], northA()); XR.northVer = COMP.ver; XR.northDecl = decl(); XR.northT = performance.now();
+  XR.planes = []; S.adj = 0; shiftCells(O); setFrame([0, 0, 0], yF - O[1], northA()); XR.northT = performance.now(); XR.northN = COMP.n; XR.estH = []; XR.recal = null; XR.refined = false;
   xrMakeProbes(); XR.mesh = null; setPhase('xr-posed');
   toast(COMP.src === 'boussole' ? 'Regarde le long de la ligne\u00a0: les murs et les reliefs sont détectés au fur et à mesure.' : 'La boussole ne répond pas pendant la réalité augmentée\u00a0: le nord vient de la mesure faite au lancement (quelques degrés près).');
 }
@@ -640,12 +646,23 @@ function compassSpread() { /* écart entre les directions visées : grand si la 
   const a = COMP.hb.filter(h => h && h.n >= 40).map(h => Math.atan2(h.s, h.c)); let m = 0;
   for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) m = Math.max(m, Math.abs(w180((a[i] - a[j]) * R2D))); return m;
 }
-function xrRefineNorth(t) { /* nouvelles mesures de la boussole : la ligne se cale sur la moyenne, par pas d'au moins 0,7° */
-  if (!compassReady() || t - XR.northT < 1500 || t - (XR.northChk || 0) < 400) return; XR.northChk = t;
-  if (!XR.calWarn && compassSpread() > 6) { XR.calWarn = true; toast('La boussole semble mal calibrée\u00a0: fais deux ou trois « 8 » avec le téléphone, la ligne se recalera seule.'); }
-  const D = decl(); if (COMP.ver === XR.northVer && D === XR.northDecl) return; XR.northVer = COMP.ver; XR.northDecl = D;
-  const nA = northA();
-  if (Math.acos(Math.max(-1, Math.min(1, dot(nA, MF.n0)))) > .7 * D2R) { MF.n0 = nA; applyAdj(); xrMakeProbes(true); XR.northT = t; }
+/* Une fois posée, la méridienne ne pivote plus au gré de la boussole (elle bougeait par petits pas de 0,7°).
+   Elle n'est recalée qu'en trois cas, toujours en une fois et annoncés : après un « 8 » de calibration, quand la boussole
+   revient en direct après le pont du lancement, ou une seule fois si les mesures prises à plusieurs endroits de la pièce s'accordent
+   sur un nord nettement différent (4° ou plus, métal près de l'endroit de la pose). */
+function xrRefineNorth(t) {
+  if (!compassReady() || t - (XR.northChk || 0) < 400) return; XR.northChk = t;
+  if (!XR.calWarn && compassSpread() > 6) { XR.calWarn = true; toast('La boussole semble mal calibrée\u00a0: fais deux ou trois « 8 » avec le téléphone, la ligne se recalera une fois.'); }
+  const nA = northA(), a = Math.atan2(nA[0], -nA[2]), H = XR.estH || (XR.estH = []); H.push({ t, a }); while (H.length && t - H[0].t > 3000) H.shift();
+  if (H.length < 6 || t - H[0].t < 2500) return; let mv = 0; for (const h of H) mv = Math.max(mv, Math.abs(w180((h.a - a) * R2D)));
+  if (mv > .6) return; /* l'estimation bouge encore : on attend qu'elle se pose */
+  const diff = Math.abs(w180((a - Math.atan2(MF.n0[0], -MF.n0[2])) * R2D)), fresh = COMP.src === 'boussole' ? COMP.n - (XR.northN || 0) : 0;
+  let why = null;
+  if (XR.recal && COMP.src === 'boussole' && COMP.n >= 60) { if (diff >= 1) why = XR.recal; else XR.recal = null; }
+  else if (!XR.recal && !XR.refined && diff >= 4 && fresh >= 150 && t - XR.northT > 8000 && [...COMP.cells.values()].filter(c => c.n >= 30).length >= 3) { why = 'affiné'; XR.refined = true; } /* une seule fois, et seulement si plusieurs endroits de la pièce s'accordent */
+  if (!why) return;
+  XR.recal = null; MF.n0 = nA; applyAdj(); xrMakeProbes(true); XR.northT = t; XR.northN = COMP.n; XR.estH = [];
+  toast(`Nord ${why}\u00a0: la ligne a pivoté de ${String(diff.toFixed(1)).replace('.', ',')}°.`);
 }
 function xrUnpose() { XR.probes.forEach(dropSrc); dropSrc(XR.sun); XR.probes = []; XR.sun = null; XR.planes = []; XR.prof = []; XR.mesh = null; if (XR.anchor) { try { XR.anchor.delete(); } catch (e) {} } XR.anchor = null; XR.wantAnchor = null; XR.pending = null; XR.lost = false; XR.MA = I4(); XR.MAi = I4(); XR.MAsrc = null; MF = null; }
 function onXREnd() {
@@ -725,7 +742,12 @@ function stopFB() { cancelAnimationFrame(FB.raf); if (FB.stream) FB.stream.getTr
 /* ---------- Interface ---------- */
 function hud(P, V, W, H, sun, cam, prof) {
   const t = sun.t, d = dayInfo(t);
-  $('tTime').textContent = fTime(t); $('tNoon').hidden = Math.abs(t - d.tn) > 120000;
+  $('tTime').textContent = fTime(t);
+  const nb = $('tNoon'), night = sun.alt < -.27; /* la nuit, le badge le dit : pas de tache de lumière possible */
+  nb.classList.toggle('night', night); nb.textContent = night ? 'Soleil couché' : 'midi solaire'; nb.hidden = !night && Math.abs(t - d.tn) > 120000;
+  if (night && MF && !S.sim && !S.nightShown) { S.nightT = S.nightT || performance.now(); if (performance.now() - S.nightT > 5500) { S.nightShown = true; const r = sunriseAfter(t);
+    toast(`Le Soleil est couché${r ? ` (lever à ${fHM(r)})` : ''}\u00a0: pas de tache de lumière d’ici là. Pour la voir tout de suite\u00a0: horloge, puis « Midi solaire ».`); } }
+  sunIndicator(P, V, W, H, sun);
   if (hudK !== d.k) { $('sG').innerHTML = glyphSVG(d.k, 40); hudK = d.k; }
   $('sN').textContent = SIGNS[d.k]; $('sD').textContent = fDM(d.k0 + 432e5) + ' – ' + fDM(d.k1 - 432e5);
   const g = $('guide');
@@ -746,6 +768,22 @@ function hud(P, V, W, H, sun, cam, prof) {
   }
   if (S.debug) { const m = $('msg'); m.hidden = false; m.textContent = `mode ${S.mode} · nord : ${S.mode === 'fb' ? (FB.hasNorth ? 'boussole' : 'aucun') : (COMP.src || 'aucun')} (${COMP.n}) · mesures accueil ${COMP.ev - COMP.evXR}, en RA ${COMP.evXR}${COMP.diag ? ` · pont ${COMP.diag.ok ? 'oui' : 'non'} (${COMP.diag.gap == null ? '-' : COMP.diag.gap.toFixed(1) + ' s'}, ${COMP.diag.tilt == null ? '-' : COMP.diag.tilt.toFixed(1) + '°'}, ${COMP.diag.still ? 'immobile' : 'bouge'})` : ''} · déclinaison ${decl().toFixed(1)}° · ancre ${XR.anchor ? 'oui' : 'non'} · suivi ${XR.lostShown ? 'perdu' : 'ok'} · profondeur ${XR.depth ? 'oui' : 'non'} · murs ${XR.planes.length} · lat ${S.lat.toFixed(2)}${S.geo ? '' : ' (défaut)'}`; }
   if (!$('pSet').hidden) $('northO').textContent = S.adj ? `${S.adj > 0 ? '+' : ''}${S.adj}°` : 'aucun';
+}
+function sunriseAfter(t) { /* prochain lever du Soleil (bord supérieur), à la minute près ; null s'il ne se lève pas dans les 26 h (nuit polaire) */
+  const up = x => sunAt(x, S.lat, S.lon).altG > -.833; if (up(t)) return t; let a = t; /* convention des éphémérides : centre à 0,833° sous l'horizon */
+  for (let b = t + 3e5; b < t + 26 * 36e5; b += 3e5) { if (up(b)) { while (b - a > 3e4) { const m = (a + b) / 2; if (up(m)) b = m; else a = m; } return b; } a = b; } return null;
+}
+function sunIndicator(P, V, W, H, sun) { /* le Soleil hors de l'écran : une pastille au bord indique où se tourner */
+  const si = $('sunInd'); if (!MF || !sun.w || (S.mode === 'xr' && XR.lostShown)) { si.hidden = true; return; } /* repère perdu : rien n'est affiché */
+  const Sp = add(MF.O, mul(sun.w, SUN_D)), c = m4x(m4mul(P, V), Sp), vs = m4x(V, Sp);
+  if (c[3] > .05 && Math.abs(c[0] / c[3]) < .92 && Math.abs(c[1] / c[3]) < .92) { si.hidden = true; return; }
+  let dx, dy; if (vs[2] < 0 && c[3] > .05) { dx = c[0] / c[3]; dy = -c[1] / c[3]; } else { dx = vs[0]; dy = -vs[1]; if (Math.hypot(dx, dy) < 1e-3) { dx = 0; dy = -1; } }
+  const L = Math.hypot(dx, dy); dx /= L; dy /= L;
+  si.hidden = false; const sw = si.offsetWidth || 90, sh = si.offsetHeight || 36, bx = Math.max(10, W / 2 - sw / 2 - 12), by = Math.max(10, H / 2 - sh / 2 - 96), k = Math.min(Math.abs(dx) > 1e-6 ? bx / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-6 ? by / Math.abs(dy) : 1e9);
+  let x = W / 2 + dx * k, y = H / 2 + dy * k; const g = $('guide');
+  if (!g.hidden) { const gx = parseFloat(g.style.left), gy = parseFloat(g.style.top); /* pas par-dessus la pastille de la méridienne */
+    if (Math.abs(x - gx) < (g.offsetWidth + sw) / 2 + 8 && Math.abs(y - gy) < (g.offsetHeight + sh) / 2 + 8) { if (Math.abs(dx) > Math.abs(dy)) y = gy + (y <= gy ? -1 : 1) * ((g.offsetHeight + sh) / 2 + 10); else x = gx + (x <= gx ? -1 : 1) * ((g.offsetWidth + sw) / 2 + 10); } }
+  si.classList.toggle('night', sun.alt < -.27); si.style.left = clamp(x, sw / 2 + 8, W - sw / 2 - 8) + 'px'; si.style.top = clamp(y, 96, H - 96) + 'px'; $('sarr').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
 }
 function msg(text) { const m = $('msg'); if (S.debug) return; m.textContent = text || ''; m.hidden = !text; }
 function toast(text) { msg(text); const id = ++toastT; setTimeout(() => { if (id === toastT) setPhase(S.phase); }, 5000); }
@@ -785,7 +823,10 @@ function geoChanged(full) { if (!MF) return; if (S.mode === 'xr') { if (full) xr
 function rotate(deg) { if (!MF) return; S.adj += deg; applyAdj(); if (S.mode === 'xr') xrMakeProbes(true); else FB.dirty = true; }
 function getGeo() {
   if (!navigator.geolocation) return;
-  navigator.geolocation.getCurrentPosition(p => { S.lat = p.coords.latitude; S.lon = p.coords.longitude; S.geo = true; DAYC = null; if (MF) { applyAdj(); geoChanged(true); } },
+  navigator.geolocation.getCurrentPosition(p => { const d0 = decl(); S.lat = p.coords.latitude; S.lon = p.coords.longitude; S.geo = true; DAYC = null;
+    if (MF && S.mode === 'xr') { /* position arrivée après la pose : seule la déclinaison change le nord, on la corrige en une fois */
+      const dd = decl() - d0, a = Math.atan2(MF.n0[0], -MF.n0[2]) - dd * D2R; MF.n0 = [Math.sin(a), 0, -Math.cos(a)]; if (Math.abs(dd) >= 1) toast(`Position reçue\u00a0: nord corrigé de ${String(Math.abs(dd).toFixed(1)).replace('.', ',')}°.`); }
+    if (MF) { applyAdj(); geoChanged(true); } },
     () => toast('Position refusée : le Soleil est calculé pour Paris (Saint-Sulpice).'), { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
 }
 function drawQR() {
