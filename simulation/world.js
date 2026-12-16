@@ -308,6 +308,12 @@
     // erreur de détection : même rayon que la page, lancé dans la vraie pièce
     const errs = []; let worst = null;
     for (const q of prof) { const d = norm(sub(toW(q.p), O)), h = cast(O, d); if (!h) continue; const e = len(sub(toW(q.p), h.p)); errs.push(e); if (!worst || e > worst.e) worst = { e: +e.toFixed(3), z: +q.z.toFixed(1), vrai: h.face, t: +h.t.toFixed(2), affiche: +len(sub(toW(q.p), O)).toFixed(2) }; }
+    { /* rectitude de la ligne sur le mur : écart des points au-dessus du sol à leur droite moyenne, et angle maximal entre segments voisins */
+      const w = prof.filter(q => q.p[1] - MF.yF > .06 && !q.brk || (q.p[1] - MF.yF > .06)).map(q => [dot(sub(q.p, MF.O), MF.n), q.p[1]]);
+      if (w.length >= 4) { let cs = 0, cy = 0; for (const [x, y] of w) { cs += x; cy += y; } cs /= w.length; cy /= w.length; let sxx = 0, syy = 0, sxy = 0;
+        for (const [x, y] of w) { sxx += (x - cs) ** 2; syy += (y - cy) ** 2; sxy += (x - cs) * (y - cy); } const th = .5 * Math.atan2(2 * sxy, sxx - syy), nx = -Math.sin(th), ny = Math.cos(th);
+        let mx = 0; for (const [x, y] of w) mx = Math.max(mx, Math.abs((x - cs) * nx + (y - cy) * ny)); out.rectiMur = +mx.toFixed(4);
+        let kink = 0; for (let i = 1; i < w.length - 1; i++) { const a1 = Math.atan2(w[i][1] - w[i - 1][1], w[i][0] - w[i - 1][0]), a2 = Math.atan2(w[i + 1][1] - w[i][1], w[i + 1][0] - w[i][0]); kink = Math.max(kink, Math.abs(((a2 - a1) * R2D + 540) % 360 - 180)); } out.coudeMur = +kink.toFixed(1); } }
     errs.sort((a, b) => a - b); out.detMed = errs.length ? +errs[errs.length >> 1].toFixed(3) : null; out.detP90 = errs.length ? +errs[Math.floor(errs.length * .9)].toFixed(3) : null; out.detPire = worst;
     // repères des solstices / équinoxes : position affichée contre la vraie (vrai œilleton, vrai nord)
     const lat = CFG.lat ?? 48.851, marks = {};

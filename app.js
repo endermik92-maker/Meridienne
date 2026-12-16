@@ -164,20 +164,26 @@ function buildStatic(prof) {
   return { N: new Float32Array(N), A: new Float32Array(A) };
 }
 function buildDynamic(cam, spot, sunW, extra) {
-  const N = [], A = [];
+  const N = [], A = [], SN = [], SA = []; /* SN, SA : le Soleil, dessiné par-dessus tout (il est « dans le ciel », derrière les murs) */
   if (MF) {
     const O = MF.O, toC = norm(sub(cam, O));
-    if (len(sub(cam, O)) > .15) { disc(A, O, toC, .03, [1, .85, .5, .9], [1, .6, .2, 0]); disc(N, O, toC, .011, [1, .98, .9, 1], [1, .9, .7, 1], 16); dashed(N, O, MF.foot, cam, .004, C.whiteA); }
+    /* l'œilleton : là où était l'objectif du téléphone quand on a posé la méridienne (plaque dorée percée, fil à plomb jusqu'au sol) */
+    if (len(sub(cam, O)) > .15) { disc(A, O, toC, .07, [1, .82, .3, .55], [1, .6, .15, 0]); ring(N, O, toC, .014, .032, [.96, .76, .26, 1]); ring(N, O, toC, .03, .034, [.45, .3, .08, 1]);
+      disc(N, O, toC, .014, [1, .99, .9, 1], [1, .92, .6, 1], 16); dashed(N, O, MF.foot, cam, .004, C.whiteA); }
+    /* le Soleil : un disque orange dans sa vraie direction, vu depuis l'œilleton */
+    if (sunW && sunW[1] > -.01) { const S = add(O, mul(sunW, 1.3)), toS = norm(sub(cam, S));
+      disc(SA, S, toS, .24, [1, .6, .15, .6], [1, .45, .05, 0]); disc(SN, S, toS, .07, [1, .86, .45, 1], [1, .5, .08, 1]);
+      beam(SA, S, O, cam, .012, [1, .7, .3, .35], [1, .85, .55, .5]); }
+    /* la tache : la lumière du Soleil passée par l'œilleton, sur le sol ou le mur */
     if (spot && sunW) {
-      beam(A, add(O, mul(sunW, .9)), O, cam, .012, [1, .85, .55, 0], [1, .85, .55, .45]);
-      beam(A, O, spot.p, cam, .012, [1, .85, .55, .45], [1, .85, .55, .28]);
+      beam(A, O, spot.p, cam, .012, [1, .9, .65, .45], [1, .9, .65, .28]);
       const r = spot.t * Math.tan(.2665 * D2R) + .03, P = add(spot.p, mul(spot.nrm, .005));
-      disc(A, P, spot.nrm, r * 3.2, [1, .72, .3, .55], [1, .5, .1, 0]);
-      disc(N, P, spot.nrm, r, [1, 1, .96, 1], [1, .8, .38, 1]);
+      disc(A, P, spot.nrm, r * 3.2, [1, .95, .8, .5], [1, .85, .6, 0]);
+      disc(N, P, spot.nrm, r, [1, 1, 1, 1], [1, .96, .86, 1]);
     }
   }
   if (extra) extra(N, A);
-  return { N: new Float32Array(N), A: new Float32Array(A) };
+  return { N: new Float32Array(N), A: new Float32Array(A), SN: new Float32Array(SN), SA: new Float32Array(SA) };
 }
 
 /* ---------- Rendu WebGL minimal ---------- */
@@ -227,6 +233,7 @@ function glDraw(P, V, lists, vp) {
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
   gl.bindBuffer(gl.ARRAY_BUFFER, GLR.buf); gl.enableVertexAttribArray(GLR.aP); gl.enableVertexAttribArray(GLR.aC);
   for (const L of lists) { if (!L.arr || !L.arr.length) continue;
+    if (occ) gl.uniform1f(GLR.uOcc, L.noOcc ? 0 : 1);
     gl.bufferData(gl.ARRAY_BUFFER, L.arr, gl.STREAM_DRAW); gl.vertexAttribPointer(GLR.aP, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(GLR.aC, 4, gl.FLOAT, false, 28, 12);
     gl.blendFunc(gl.ONE, L.add ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, L.arr.length / 7); }
 }
@@ -374,13 +381,14 @@ const median = (a, k) => { if (a.length < k) return null; const v = a.slice().so
 const depthT = p => median(p.hist, 3), freeT = p => median(p.free, 3);
 function probeT(p) { /* première surface rencontrée : sol, murs vus par le hit-test, carte de profondeur */
   let t = p.tF, nrm = UP; const free = freeT(p), td = depthT(p);
-  if (p.tHT != null && p.tHT < t - .01) { t = p.tHT; nrm = p.nHT; } /* ARCore a touché une surface sur ce rayon même : c'est la mesure la plus sûre */
-  const lim = p.tHT != null ? -1 : t;
   for (const pl of XR.planes) { if (pl.c < 2) continue; const den = dot(pl.n, p.d); if (Math.abs(den) < 1e-6) continue; const tt = (pl.d - dot(pl.n, MF.O)) / den;
-    if (!(tt > .1 && tt < lim && tt < t)) continue; const q = add(MF.O, mul(p.d, tt)), u = dot(pl.tg, q), up = Math.min(.15, Math.max(.05, (pl.y1 - pl.y0) / 2));
+    if (!(tt > .1 && tt < t)) continue; const q = add(MF.O, mul(p.d, tt)), u = dot(pl.tg, q), up = Math.min(.15, Math.max(.05, (pl.y1 - pl.y0) / 2));
     if (q[1] < Math.max(MF.yF, pl.y0 - .25) || q[1] > pl.y1 + up || u < pl.u0 - .3 || u > pl.u1 + .3) continue;
     if ((free != null && free > tt + Math.max(.06, .04 * tt)) || (td != null && td > tt + Math.max(.08, .05 * tt))) continue; /* la profondeur voit au-delà : ce mur ne va pas jusque-là */
     t = tt; nrm = den < 0 ? pl.n : mul(pl.n, -1); }
+  /* ARCore a touché une surface sur ce rayon même : s'il est d'accord avec le sol ou un mur déjà connu, on garde ce dernier
+     (moyenné sur beaucoup de points, donc lisse) ; sinon sa mesure l'emporte */
+  if (p.tHT != null && Math.abs(p.tHT - t) > Math.max(.03, .02 * p.tHT)) { t = p.tHT; nrm = p.nHT; }
   /* la carte de profondeur est floue près des coins et bruitée (quelques %) : elle ne l'emporte que si l'écart est net */
   if (td != null && td < t - Math.max(.05, .06 * t)) { t = td; nrm = null; }
   return { t, nrm };
@@ -443,6 +451,7 @@ function xrProfile() {
     else if (r.every((q, k) => Math.abs(ss[k] - ms) < .04) && Math.abs(dot(r[0].d, MF.n)) > .05) r.forEach(q => { q.t = ms / dot(q.d, MF.n); q.p = add(O, mul(q.d, q.t)); }); }
   links();
   for (let i = 0; i < out.length; i++) if (!out[i].nrm) { const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)]; let tg = sub(b.p, a.p); if (len(tg) < 1e-6) tg = MF.n; let nn = norm(cross(norm(tg), MF.e)); if (dot(nn, sub(O, out[i].p)) < 0) nn = mul(nn, -1); out[i].nrm = nn; }
+  straighten(out);
   const res = [], onF = q => q.p[1] - MF.yF < .02, zOf = q => Math.atan2(dot(sub(q, O), MF.n), -(q[1] - O[1])) * R2D;
   for (let i = 0; i < out.length; i++) { /* coin entre le sol et une paroi : on prolonge la paroi jusqu'au sol */
     res.push(out[i]); const a = out[i], b = out[i + 1]; if (!b || a.brk || onF(a) === onF(b)) continue;
@@ -452,6 +461,35 @@ function xrProfile() {
     if (zq > Math.min(a.z, b.z) && zq < Math.max(a.z, b.z)) res.push({ z: zq, p: [q[0], MF.yF, q[2]], nrm: w.nrm, t: len(sub(q, O)), brk: false });
   }
   return res;
+}
+/* La méridienne posée sur une surface plane est une droite. On découpe le profil en morceaux droits
+   (Douglas–Peucker, tolérance de l'ordre du bruit de mesure), on ajuste une droite par morceau et on y ramène les points le long de leur rayon :
+   plus de petits zigzags sur un mur droit, et des coins nets. */
+function straighten(out) {
+  const O = MF.O, P = q => [dot(sub(q.p, O), MF.n), q.p[1]], cr = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const fit = pts => { let cs = 0, cy = 0; for (const p of pts) { cs += p[0]; cy += p[1]; } cs /= pts.length; cy /= pts.length; let sxx = 0, syy = 0, sxy = 0;
+    for (const p of pts) { sxx += (p[0] - cs) ** 2; syy += (p[1] - cy) ** 2; sxy += (p[0] - cs) * (p[1] - cy); } const th = .5 * Math.atan2(2 * sxy, sxx - syy); return { c: [cs, cy], u: [Math.cos(th), Math.sin(th)] }; };
+  const onRay = (q, L) => { const r = [dot(q.d, MF.n), q.d[1]], den = cr(r, L.u); if (Math.abs(den) < 1e-4) return null; const t = cr([L.c[0], L.c[1] - O[1]], L.u) / den; return t > .05 ? t : null; };
+  const meet = (A, B) => { const den = cr(A.u, B.u); if (Math.abs(den) < 1e-3) return null; const k = cr([B.c[0] - A.c[0], B.c[1] - A.c[1]], B.u) / den; return [A.c[0] + A.u[0] * k, A.c[1] + A.u[1] * k]; };
+  let i0 = 0;
+  for (let i = 0; i < out.length; i++) { if (!out[i].brk && i < out.length - 1) continue;
+    const run = out.slice(i0, i + 1); i0 = i + 1; if (run.length < 3) continue;
+    const pts = run.map(P), cuts = [0, run.length - 1];
+    const dp = (a, b) => { if (b - a < 2) return; const ab = [pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]], L = Math.hypot(ab[0], ab[1]) || 1e-9; let k = -1, m = 0;
+      for (let j = a + 1; j < b; j++) { const dd = Math.abs(cr(ab, [pts[j][0] - pts[a][0], pts[j][1] - pts[a][1]])) / L; if (dd > m) { m = dd; k = j; } }
+      if (k > 0 && m > Math.max(.012, .006 * run[k].t)) { cuts.push(k); dp(a, k); dp(k, b); } };
+    dp(0, run.length - 1); cuts.sort((a, b) => a - b);
+    const segs = []; for (let k = 0; k < cuts.length - 1; k++) { const a = cuts[k], b = cuts[k + 1]; segs.push({ a, b, L: fit(pts.slice(a, b + 1)) }); }
+    segs.forEach((g, k) => {
+      let nn = [0, 0, 0]; for (let j = g.a; j <= g.b; j++) if (run[j].nrm) nn = add(nn, run[j].nrm); nn = len(nn) > 1e-6 ? norm(nn) : null;
+      for (let j = g.a; j <= g.b; j++) { const q = run[j];
+        if ((j === g.a && k > 0) || (j === g.b && k < segs.length - 1)) continue; /* coin : traité plus bas */
+        const t = g.b - g.a >= 2 ? onRay(q, g.L) : null; if (t != null && Math.abs(t - q.t) < Math.max(.05, .03 * q.t)) { q.t = t; q.p = add(O, mul(q.d, t)); }
+        if (nn && g.b - g.a >= 2) q.nrm = nn; }
+    });
+    for (let k = 0; k < segs.length - 1; k++) { const q = run[segs[k].b], m = meet(segs[k].L, segs[k + 1].L); /* coin : intersection des deux droites */
+      if (m && Math.hypot(m[0] - pts[segs[k].b][0], m[1] - pts[segs[k].b][1]) < .06) { q.p = add(add(O, mul(MF.n, m[0])), [0, m[1] - O[1], 0]); q.t = len(sub(q.p, O)); } }
+  }
 }
 function xrSpot(sun, t) {
   if (sun.alt <= .3) return null;
@@ -548,7 +586,7 @@ function xrStep(t, frame) {
   xrLost(lost && !!MF, t);
   const cam = m4pt(XR.MAi, camR), sun = sunNow(), spot = XR.lastSpot = MF && !lost ? xrSpot(sun, t) : null, dyn = lost && MF ? null : buildDynamic(cam, spot, sun.w, extra);
   for (const v of pose.views) { const vp = layer.getViewport(v); gl.viewport(vp.x, vp.y, vp.width, vp.height);
-    if (!(lost && MF)) glDraw(v.projectionMatrix, m4mul(v.transform.inverse.matrix, XR.MA), [{ arr: XR.mesh && XR.mesh.N }, { arr: XR.mesh && XR.mesh.A, add: true }, { arr: dyn && dyn.A, add: true }, { arr: dyn && dyn.N }], MF ? vp : null); }
+    if (!(lost && MF)) glDraw(v.projectionMatrix, m4mul(v.transform.inverse.matrix, XR.MA), [{ arr: dyn && dyn.SA, add: true, noOcc: true }, { arr: dyn && dyn.SN, noOcc: true }, { arr: XR.mesh && XR.mesh.N }, { arr: XR.mesh && XR.mesh.A, add: true }, { arr: dyn && dyn.A, add: true }, { arr: dyn && dyn.N }], MF ? vp : null); }
   if (t - XR.lastHud > 100) { XR.lastHud = t; hud(view.projectionMatrix, m4mul(view.transform.inverse.matrix, XR.MA), window.innerWidth, window.innerHeight, sun, cam, lost ? [] : XR.prof); }
 }
 function xrLost(lost, t) { /* suivi perdu : on cache la méridienne plutôt que de l'afficher au mauvais endroit */
@@ -654,7 +692,7 @@ function fbStep(t) {
   const sun = sunNow(); let spot = null;
   if (sun.alt > .3) { const h = fbCast(cam, norm(mul(sun.w, -1))); if (h && h.t < 30) spot = { p: h.p, nrm: h.nrm, t: h.t }; }
   const dyn = buildDynamic(cam, spot, sun.w, fbExtra);
-  glDraw(P, V, [{ arr: FB.mesh.N }, { arr: FB.mesh.A, add: true }, { arr: dyn.A, add: true }, { arr: dyn.N }]);
+  glDraw(P, V, [{ arr: dyn.SA, add: true }, { arr: dyn.SN }, { arr: FB.mesh.N }, { arr: FB.mesh.A, add: true }, { arr: dyn.A, add: true }, { arr: dyn.N }]);
   if (t - FB.lastHud > 100) { FB.lastHud = t; hud(P, V, W, H, sun, cam, FB.prof); }
 }
 function stopFB() { cancelAnimationFrame(FB.raf); if (FB.stream) FB.stream.getTracks().forEach(k => k.stop()); FB.stream = null; window.removeEventListener('deviceorientationabsolute', fbOri); window.removeEventListener('deviceorientation', fbOri); FB.R = null; FB.pc = FB.ps = 0; $('stage').hidden = true; MF = null; leaveUI(); }
